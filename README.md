@@ -1,0 +1,15 @@
+# Klavierstunde
+
+Übungsapp in einer einzigen HTML-Datei: `dist/klavierstunde.html` in Chrome oder Edge öffnen.
+Eine eingebettete Seite geht nicht, weil dort kein Web MIDI freigegeben ist. Android braucht eine https-Adresse: dafür ist `docs/` da (GitHub Pages, Branch main, Ordner /docs), installierbar und offline nutzbar.
+
+- `src/content.js` Übungen, Songs, Lernweg (`PATH`), Begleitmuster; Kurznotation oben erklärt
+- `src/engine.js` Warte-Modus, Durchspielen, Lernstufen, Lektionsplan (ohne Browser testbar)
+- `src/audio.js`, `midi.js`, `score.js`, `app.js` Klang, Eingang, Noten, Oberfläche
+- `node build.js` baut die Datei
+- `node --test test/logic.test.js` prüft Inhalte und Logik
+- `PW=<playwright-core> CHROME=<Browser> node test/browser.js [Bildordner]` spielt die App mit simuliertem Keyboard durch
+- `PW=… CHROME=… node test/mobile.js [Bildordner]` prüft die Webversion auf Handy- und Tabletgrösse und offline
+
+Fortschritt liegt im localStorage unter `klavierstunde.v1`. IDs der Stücke deshalb nicht ändern.
+Klang: Salamander Grand Piano, Alexander Holm, CC BY 3.0 (gekürzt, mono). Notensatz: VexFlow, MIT.
