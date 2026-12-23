@@ -50,7 +50,7 @@ svg text.finger,svg text.chord,svg text.barno{stroke:none}svg .finger{font:12px 
 #count{position:absolute;inset:0;display:grid;place-items:center;font-size:140px;font-weight:700;pointer-events:none;color:var(--ink);text-shadow:0 0 24px #fff,0 0 24px #fff}
 .result{position:absolute;left:0;right:0;bottom:0;background:#fff;border-top:3px solid var(--ink);box-shadow:0 -14px 40px #0003;padding:18px clamp(16px,3vw,40px);display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px 34px;align-items:center;max-height:100%;overflow:auto}
 .result>b{font-size:64px;line-height:1;font-weight:650;letter-spacing:-.04em}.result .row{justify-content:flex-end}
-.heat{display:flex;gap:3px;margin-top:8px}.heat i{flex:1;max-width:46px;height:24px;border-radius:3px;font:13px/24px sans-serif;text-align:center;color:#fff;background:var(--ok)}.heat i.m{background:#a86400}.heat i.x{background:var(--bad)}
+.heat{display:flex;flex-wrap:wrap;gap:3px;margin-top:8px}.heat i{flex:1 0 24px;max-width:46px;height:24px;border-radius:3px;font:13px/24px sans-serif;text-align:center;color:#fff;background:var(--ok)}.heat i.m{background:#a86400}.heat i.x{background:var(--bad)}
 /* Klaviatur */
 #kb{background:var(--black);padding:0 clamp(8px,2vw,28px) 10px}#keys{position:relative;height:var(--kb);max-width:1400px;margin:0 auto;border-top:5px solid #8c1022;touch-action:none;user-select:none}
 .k{position:absolute;top:0;display:flex;flex-direction:column;justify-content:end;align-items:center;font-size:13px;color:#555;cursor:pointer}
@@ -82,3 +82,10 @@ dialog{border:0;border-radius:12px;padding:26px;width:min(560px,94vw);box-shadow
 .gate .tile{flex:1 1 150px;border:0;text-align:left;justify-content:flex-end;padding-bottom:30px}.gate .tile h2{font-size:24px}.gate .tile:hover{background:linear-gradient(#d5d5d5,#eee 34px)}.gate .top button{background:transparent;color:#fff;border-color:#777}.gate .top button:hover{background:#333}
 @media(max-width:700px),(max-height:520px){#who{max-width:96px}}
 @media(max-width:700px){body:not(.gate) header strong{display:none}#piano{flex:1 1 90px}}
+/* Import */
+#drop{border:2px dashed #8a8a8a;border-radius:10px;padding:18px;margin:20px 0 34px;display:grid;gap:10px;justify-items:start}#drop.over{border-color:var(--r);background:#eef3ff}#drop p{max-width:68ch}#drop .err:empty{display:none}
+.btn.main{background:var(--ink);color:#fff;display:inline-flex;align-items:center}.btn.main:hover{background:#333}.btn.main:focus-within{outline:3px solid var(--r);outline-offset:2px}#i-file{position:absolute;width:1px;height:1px;min-height:0;padding:0;opacity:0}
+.track{grid-template-columns:minmax(0,1fr) minmax(150px,280px)}.track strong{overflow-wrap:anywhere}label.check{display:flex;gap:10px;align-items:center;margin-bottom:12px}label.check[hidden]{display:none}label.check input{flex:none}
+.setup #kb{display:none}
+/* Feste Zeilen, auch wenn die Kopfzeile auf dem Handy wegfällt */
+header{grid-row:1}main{grid-row:2}#kb{grid-row:3}

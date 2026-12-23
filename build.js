@@ -3,7 +3,7 @@ const fs = require('fs'), path = require('path'), R = f => fs.readFileSync(path.
 const N = { c: 0, ds: 3, fs: 6, a: 9 }, safe = s => s.replace(/<\/script/gi, '<\\/script').replace(/\/\/# sourceMappingURL=.*$/m, '');
 const samples = {};
 for (const f of fs.readdirSync(path.join(__dirname, 'samples'))) { const m = /^([A-Z]s?)(\d)\.mp3$/.exec(f); if (m) samples[N[m[1].toLowerCase()] + 12 * (+m[2] + 1)] = fs.readFileSync(path.join(__dirname, 'samples', f)).toString('base64'); }
-const js = ['theory', 'content', 'engine', 'audio', 'midi', 'score', 'profiles', 'app'].map(f => R(`src/${f}.js`)).join('\n');
+const js = ['theory', 'content', 'engine', 'import', 'audio', 'midi', 'score', 'profiles', 'app'].map(f => R(`src/${f}.js`)).join('\n');
 const out = R('src/index.html').replace('/*CSS*/', () => R('src/style.css')).replace('/*VENDOR*/', () => safe(R('vendor/vexflow-bravura.js')))
   .replace('/*SAMPLES*/', () => 'globalThis.KL={SAMPLES:' + JSON.stringify(samples) + '}').replace('/*APP*/', () => safe(js));
 fs.mkdirSync(path.join(__dirname, 'dist'), { recursive: true }); fs.writeFileSync(path.join(__dirname, 'dist/klavierstunde.html'), out.replace('<!--PWA-->\n', ''));
