@@ -1,0 +1,59 @@
+// Profile auf dem Gerät: jede Person hat einen eigenen Speicherplatz, ohne Konto und Passwort.
+(() => {
+  // Das erste Profil behält den ursprünglichen Schlüssel, damit der bisherige Fortschritt bleibt
+  const FIRST = 'klavierstunde.v1', LIST = 'klavierstunde.profile', NOW = 'klavierstunde.aktiv', MAX = 30;
+  const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+  const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+  const list = () => { const l = read(LIST); return Array.isArray(l) && l.length ? l : [{ id: '1', name: '' }]; };
+  const keyOf = id => id === '1' ? FIRST : `${FIRST}.${id}`;
+  const nameOf = p => p.name || 'Profil 1';
+  const chosen = () => { try { return sessionStorage.getItem(NOW); } catch { return null; } };
+  // Bei nur einem Profil gibt es nichts zu wählen; sonst gilt die Wahl, bis die App geschlossen wird
+  const current = () => { const l = list(); return l.length === 1 ? l[0] : l.find(p => p.id === chosen()) || null; };
+  const use = id => { try { if (id) sessionStorage.setItem(NOW, id); else sessionStorage.removeItem(NOW); } catch { /* ohne Speicher gibt es nur ein Profil */ } location.reload(); };
+  const check = (name, id) => !name ? 'Gib einen Namen ein.' : list().some(p => p.id !== id && nameOf(p).toLowerCase() === name.toLowerCase()) ? `„${name}“ gibt es schon.` : '';
+
+  const add = name => {
+    const err = check(name); if (err) return err;
+    const id = Date.now().toString(36), l = list(), set = read(keyOf((current() || l[0]).id))?.set;
+    // Klavier und Klang gehören zum Gerät und gelten deshalb auch für das neue Profil
+    const start = set ? { set: { ...set, fingers: true, metro: true, help: 'auto', melody: true } } : {};
+    if (!write(keyOf(id), start) || !write(LIST, [...l, { id, name }])) return 'Der Browser lässt kein Speichern zu, vielleicht ist es ein privates Fenster.';
+    // Wer das Profil anlegt, übt im eigenen weiter
+    if (l.length === 1) try { sessionStorage.setItem(NOW, l[0].id); } catch { /* siehe use */ }
+    return '';
+  };
+  const rename = (id, name) => check(name, id) || (write(LIST, list().map(p => p.id === id ? { ...p, name } : p)) ? '' : 'Der Name liess sich nicht speichern.');
+  const remove = id => {
+    const l = list(), active = current()?.id === id; if (l.length < 2) return;
+    if (!write(LIST, l.filter(p => p.id !== id))) return;
+    localStorage.removeItem(keyOf(id));
+    if (active) use(null);
+  };
+
+  const button = () => { const b = $('#who'), p = current(); b.textContent = p?.name || (list().length > 1 && p ? nameOf(p) : 'Profile'); b.title = 'Profile verwalten'; };
+  const manage = (msg = '') => {
+    const d = $('#profiles'), l = list(), now = current()?.id;
+    d.innerHTML = `<h2>Profile</h2><p class="soft" style="margin-top:6px">Jedes Profil hat eigenen Fortschritt, eigene Lektionen und eigene Begleitungen. Alles bleibt auf diesem Gerät. Es gibt kein Passwort.</p>
+      <div class="profs">${l.map(p => `<div><input data-name="${esc(p.id)}" value="${esc(p.name)}" placeholder="${p.name ? '' : 'Dein Name'}" maxlength="${MAX}" aria-label="Name von ${esc(nameOf(p))}">${p.id === now ? '<span class="soft">Aktiv</span>' : `<button data-use="${esc(p.id)}">Wechseln</button>`}${l.length > 1 ? `<button data-rm="${esc(p.id)}">Löschen</button>` : ''}</div>`).join('')}</div>
+      <form id="p-new" class="row"><input id="p-name" placeholder="Name der neuen Person" maxlength="${MAX}" aria-label="Name der neuen Person" autocomplete="off"><button>Profil anlegen</button></form>
+      <p class="err" id="p-msg" role="alert">${esc(msg)}</p><div class="row" style="justify-content:flex-end"><button class="main" id="p-ok">Fertig</button></div>`;
+    const all = (s, f) => d.querySelectorAll(s).forEach(f);
+    all('[data-name]', i => i.onchange = () => { const e = rename(i.dataset.name, i.value.trim()); $('#p-msg').textContent = e; if (e) i.value = l.find(p => p.id === i.dataset.name).name; else { l.find(p => p.id === i.dataset.name).name = i.value.trim(); button(); } });
+    all('[data-use]', b => b.onclick = () => use(b.dataset.use));
+    all('[data-rm]', b => b.onclick = () => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Samt Fortschritt löschen?'; return; } remove(b.dataset.rm); button(); manage(); });
+    $('#p-new').onsubmit = e => { e.preventDefault(); const i = $('#p-name'), err = add(i.value.trim()); if (err) { $('#p-msg').textContent = err; return; } button(); manage(); };
+    $('#p-ok').onclick = () => d.close();
+    d.onclose = () => { if (document.body.classList.contains('gate')) current() ? location.reload() : gate(); };
+    if (!d.open) d.showModal();
+  };
+  const gate = () => {
+    document.body.classList.add('gate');
+    $('#main').innerHTML = `<div class="today"><div class="wrap"><div class="top"><h1>Wer übt heute?</h1><button id="g-edit">Profile verwalten</button></div><div class="tiles">${list().map(p => `<button class="tile" data-who="${esc(p.id)}"><h2>${esc(nameOf(p))}</h2></button>`).join('')}</div></div></div>`;
+    document.querySelectorAll('[data-who]').forEach(b => b.onclick = () => use(b.dataset.who));
+    $('#g-edit').onclick = () => manage();
+  };
+  $('#who').onclick = () => manage();
+  KL.profiles = { list, current, keyOf, nameOf, use, gate, button };
+})();

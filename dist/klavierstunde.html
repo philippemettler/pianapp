@@ -82,18 +82,27 @@ dialog{border:0;border-radius:12px;padding:26px;width:min(560px,94vw);box-shadow
 @media(max-width:700px){:root{--kb:84px}}
 @media(max-width:900px){#hint{display:none}.bar .grow{flex:1 1 130px}}
 @media(max-height:520px){#clock{display:none}.practice .bar h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.practice .bar button{padding:0 10px;font-size:15px}}
+/* Profile */
+#who{max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.profs{display:grid;gap:10px;margin:18px 0}.profs>div{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.profs input{flex:1 1 150px;width:auto}#p-new{border-top:1px solid var(--line);padding-top:16px}#p-new input{flex:1 1 180px;width:auto}#p-msg{min-height:1.5em;margin:6px 0}
+.gate #nav,.gate #piano,.gate #gear,.gate #who,.gate #kb{display:none}
+.gate .tile{flex:1 1 150px;border:0;text-align:left;justify-content:flex-end;padding-bottom:30px}.gate .tile h2{font-size:24px}.gate .tile:hover{background:linear-gradient(#d5d5d5,#eee 34px)}.gate .top button{background:transparent;color:#fff;border-color:#777}.gate .top button:hover{background:#333}
+@media(max-width:700px),(max-height:520px){#who{max-width:96px}}
+@media(max-width:700px){body:not(.gate) header strong{display:none}#piano{flex:1 1 90px}}
 </style>
 </head>
 <body>
 <header>
   <strong>Klavierstunde</strong>
   <nav id="nav"><a href="#heute">Heute</a><a href="#stuecke">Stücke</a><a href="#eigene">Eigene Begleitung</a><a href="#fortschritt">Fortschritt</a></nav>
+  <button id="who"></button>
   <button id="piano" class="pill"></button>
   <button id="gear">Einstellungen</button>
 </header>
 <main id="main"></main>
 <section id="kb" aria-label="Klaviatur"><div id="keys"></div></section>
 <dialog id="settings"></dialog>
+<dialog id="profiles" aria-label="Profile"></dialog>
 <script>/*!
  * VexFlow 5.0.0   2025-03-05T17:05:43.991Z   0ca6f889545c33cce851b420c24945f6eb685aeb
  * Copyright (c) 2023-present VexFlow contributors (see https://github.com/vexflow/vexflow/blob/main/AUTHORS.md).
@@ -729,20 +738,84 @@ dialog{border:0;border-radius:12px;padding:26px;width:min(560px,94vw);box-shadow
   function keySize(k) { return { C: 0, G: 1, D: 2, A: 3, E: 4, B: 5, F: 1, Bb: 2, Eb: 3, Ab: 4, Db: 5 }[k]; }
 })();
 
+// Profile auf dem Gerät: jede Person hat einen eigenen Speicherplatz, ohne Konto und Passwort.
+(() => {
+  // Das erste Profil behält den ursprünglichen Schlüssel, damit der bisherige Fortschritt bleibt
+  const FIRST = 'klavierstunde.v1', LIST = 'klavierstunde.profile', NOW = 'klavierstunde.aktiv', MAX = 30;
+  const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+  const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+  const list = () => { const l = read(LIST); return Array.isArray(l) && l.length ? l : [{ id: '1', name: '' }]; };
+  const keyOf = id => id === '1' ? FIRST : `${FIRST}.${id}`;
+  const nameOf = p => p.name || 'Profil 1';
+  const chosen = () => { try { return sessionStorage.getItem(NOW); } catch { return null; } };
+  // Bei nur einem Profil gibt es nichts zu wählen; sonst gilt die Wahl, bis die App geschlossen wird
+  const current = () => { const l = list(); return l.length === 1 ? l[0] : l.find(p => p.id === chosen()) || null; };
+  const use = id => { try { if (id) sessionStorage.setItem(NOW, id); else sessionStorage.removeItem(NOW); } catch { /* ohne Speicher gibt es nur ein Profil */ } location.reload(); };
+  const check = (name, id) => !name ? 'Gib einen Namen ein.' : list().some(p => p.id !== id && nameOf(p).toLowerCase() === name.toLowerCase()) ? `„${name}“ gibt es schon.` : '';
+
+  const add = name => {
+    const err = check(name); if (err) return err;
+    const id = Date.now().toString(36), l = list(), set = read(keyOf((current() || l[0]).id))?.set;
+    // Klavier und Klang gehören zum Gerät und gelten deshalb auch für das neue Profil
+    const start = set ? { set: { ...set, fingers: true, metro: true, help: 'auto', melody: true } } : {};
+    if (!write(keyOf(id), start) || !write(LIST, [...l, { id, name }])) return 'Der Browser lässt kein Speichern zu, vielleicht ist es ein privates Fenster.';
+    // Wer das Profil anlegt, übt im eigenen weiter
+    if (l.length === 1) try { sessionStorage.setItem(NOW, l[0].id); } catch { /* siehe use */ }
+    return '';
+  };
+  const rename = (id, name) => check(name, id) || (write(LIST, list().map(p => p.id === id ? { ...p, name } : p)) ? '' : 'Der Name liess sich nicht speichern.');
+  const remove = id => {
+    const l = list(), active = current()?.id === id; if (l.length < 2) return;
+    if (!write(LIST, l.filter(p => p.id !== id))) return;
+    localStorage.removeItem(keyOf(id));
+    if (active) use(null);
+  };
+
+  const button = () => { const b = $('#who'), p = current(); b.textContent = p?.name || (list().length > 1 && p ? nameOf(p) : 'Profile'); b.title = 'Profile verwalten'; };
+  const manage = (msg = '') => {
+    const d = $('#profiles'), l = list(), now = current()?.id;
+    d.innerHTML = `<h2>Profile</h2><p class="soft" style="margin-top:6px">Jedes Profil hat eigenen Fortschritt, eigene Lektionen und eigene Begleitungen. Alles bleibt auf diesem Gerät. Es gibt kein Passwort.</p>
+      <div class="profs">${l.map(p => `<div><input data-name="${esc(p.id)}" value="${esc(p.name)}" placeholder="${p.name ? '' : 'Dein Name'}" maxlength="${MAX}" aria-label="Name von ${esc(nameOf(p))}">${p.id === now ? '<span class="soft">Aktiv</span>' : `<button data-use="${esc(p.id)}">Wechseln</button>`}${l.length > 1 ? `<button data-rm="${esc(p.id)}">Löschen</button>` : ''}</div>`).join('')}</div>
+      <form id="p-new" class="row"><input id="p-name" placeholder="Name der neuen Person" maxlength="${MAX}" aria-label="Name der neuen Person" autocomplete="off"><button>Profil anlegen</button></form>
+      <p class="err" id="p-msg" role="alert">${esc(msg)}</p><div class="row" style="justify-content:flex-end"><button class="main" id="p-ok">Fertig</button></div>`;
+    const all = (s, f) => d.querySelectorAll(s).forEach(f);
+    all('[data-name]', i => i.onchange = () => { const e = rename(i.dataset.name, i.value.trim()); $('#p-msg').textContent = e; if (e) i.value = l.find(p => p.id === i.dataset.name).name; else { l.find(p => p.id === i.dataset.name).name = i.value.trim(); button(); } });
+    all('[data-use]', b => b.onclick = () => use(b.dataset.use));
+    all('[data-rm]', b => b.onclick = () => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Samt Fortschritt löschen?'; return; } remove(b.dataset.rm); button(); manage(); });
+    $('#p-new').onsubmit = e => { e.preventDefault(); const i = $('#p-name'), err = add(i.value.trim()); if (err) { $('#p-msg').textContent = err; return; } button(); manage(); };
+    $('#p-ok').onclick = () => d.close();
+    d.onclose = () => { if (document.body.classList.contains('gate')) current() ? location.reload() : gate(); };
+    if (!d.open) d.showModal();
+  };
+  const gate = () => {
+    document.body.classList.add('gate');
+    $('#main').innerHTML = `<div class="today"><div class="wrap"><div class="top"><h1>Wer übt heute?</h1><button id="g-edit">Profile verwalten</button></div><div class="tiles">${list().map(p => `<button class="tile" data-who="${esc(p.id)}"><h2>${esc(nameOf(p))}</h2></button>`).join('')}</div></div></div>`;
+    document.querySelectorAll('[data-who]').forEach(b => b.onclick = () => use(b.dataset.who));
+    $('#g-edit').onclick = () => manage();
+  };
+  $('#who').onclick = () => manage();
+  KL.profiles = { list, current, keyOf, nameOf, use, gate, button };
+})();
+
 (() => {
   const { items, PATTERNS, STAGES, PASS, PLAN, flatten, select, Wait, Play, weakSpot, midiIn: MI, audio } = KL;
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const main = $('#main');
+  if (window.PWA && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+  const who = KL.profiles.current();
+  if (!who) return KL.profiles.gate(); // nach der Wahl lädt die Seite neu
+  KL.profiles.button();
   const CAT = { warmup: 'Warmup', coord: 'Beidhändig', acc: 'Begleitmuster', read: 'Blattspiel', song: 'Song', own: 'Eigene Begleitung' };
 
   // ---------- Speicher ----------
-  const KEY = 'klavierstunde.v1';
+  const KEY = KL.profiles.keyOf(who.id);
   const S = Object.assign({ prog: {}, log: {}, own: [], minutes: 30, lesson: null, readN: 0,
     set: { volume: .8, soundBy: {}, input: 'auto', octave: 0, fingers: true, lag: 0, metro: true, help: 'auto', melody: true } }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })());
   S.set.lag ??= 0;
   const touch = matchMedia('(pointer:coarse)').matches;
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* privates Fenster: läuft ohne Speicher weiter */ } };
+  const save = () => { if (KL.profiles.list().every(p => p.id !== who.id)) return; /* Profil gelöscht */ try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* privates Fenster: läuft ohne Speicher weiter */ } };
   const day = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const own = () => S.own.map(o => KL.custom(o));
   const readLevel = () => Math.min(4, 1 + Math.floor((S.prog.blatt?.passes ?? 0) / 3));
@@ -820,7 +893,7 @@ dialog{border:0;border-radius:12px;padding:26px;width:min(560px,94vw);box-shadow
       <label><span>Zeitversatz ausgleichen: <span id="s-lagv">${s.lag}</span> ms</span><input type="range" id="s-lag" min="-100" max="300" step="10" value="${s.lag}"><span class="soft">Stelle das höher, wenn die App dich beim Durchspielen als zu spät meldet, obwohl du genau im Klick spielst.</span></label>
       <label class="check"><input type="checkbox" id="s-fin" ${s.fingers ? 'checked' : ''}> Fingersätze in den Noten zeigen</label></div>
       <div class="row"><button id="s-re">Neu verbinden</button><button id="s-exp">Fortschritt sichern</button><label class="btn row" style="cursor:pointer">Sicherung laden<input type="file" id="s-imp" accept=".json" hidden></label><button class="main" id="s-ok">Fertig</button></div>
-      <p id="s-msg" class="err"></p><p class="soft" style="font-size:13px;margin-top:12px">Klavierklang: Salamander Grand Piano von Alexander Holm, CC BY 3.0. Notensatz: VexFlow.</p>`;
+      <p class="soft" style="font-size:14px;margin-top:10px">Sichern und Laden gelten für ${KL.profiles.list().length > 1 ? `das Profil „${esc(KL.profiles.nameOf(KL.profiles.current() || who))}“` : 'dein Profil'}. Laden ersetzt dessen Fortschritt.</p><p id="s-msg" class="err"></p><p class="soft" style="font-size:13px;margin-top:12px">Klavierklang: Salamander Grand Piano von Alexander Holm, CC BY 3.0. Notensatz: VexFlow.</p>`;
     const on = (id, ev, f) => $(id).addEventListener(ev, f);
     on('#s-in', 'change', e => { s.input = MI.choice = e.target.value; save(); MI.rewire(); });
     on('#s-snd', 'change', e => { s.soundBy[deviceKey()] = e.target.checked; applySound(); save(); });
@@ -829,7 +902,7 @@ dialog{border:0;border-radius:12px;padding:26px;width:min(560px,94vw);box-shadow
     on('#s-lag', 'input', e => { s.lag = +e.target.value; $('#s-lagv').textContent = s.lag; save(); });
     on('#s-fin', 'change', e => { s.fingers = e.target.checked; save(); P?.redraw(); });
     on('#s-re', 'click', () => MI.connect()); on('#s-ok', 'click', () => d.close());
-    on('#s-exp', 'click', () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); a.download = `klavierstunde-${day()}.json`; a.click(); });
+    on('#s-exp', 'click', () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); const p = KL.profiles.current(); a.download = `klavierstunde-${p?.name ? p.name.replace(/[^\p{L}\p{N}]+/gu, '-') + '-' : ''}${day()}.json`; a.click(); });
     on('#s-imp', 'change', async e => { try { const x = JSON.parse(await e.target.files[0].text()); if (!x.prog || !x.set || !Array.isArray(x.own)) throw 0; Object.assign(S, x); save(); location.reload(); } catch { $('#s-msg').textContent = 'Diese Datei ist keine Sicherung der Klavierstunde.'; } });
     if (!d.open) d.showModal();
   };
@@ -909,7 +982,9 @@ dialog{border:0;border-radius:12px;padding:26px;width:min(560px,94vw);box-shadow
     wantLock = on;
     try { if (on && !lock && !document.hidden) { const l = lock = await navigator.wakeLock.request('screen'); l.addEventListener('release', () => { if (lock === l) lock = null; }); if (!wantLock) l.release(); } else if (!on) lock?.release(); } catch { lock = null; }
   };
-  document.addEventListener('visibilitychange', () => { if (document.hidden) return save(); if (wantLock) awake(true); if (audio.ctx) audio.start().catch(() => {}); });
+  // Android hält die App im Hintergrund offen: nach einer längeren Pause neu fragen, wer übt
+  let left = 0;
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { left = Date.now(); return save(); } if (left && Date.now() - left > 30 * 60e3 && KL.profiles.list().length > 1) return KL.profiles.use(null); if (wantLock) awake(true); if (audio.ctx) audio.start().catch(() => {}); });
 
   // ---------- Üben ----------
   const practice = (piece, { lesson: inLesson = false, cfg } = {}) => {
@@ -1065,7 +1140,6 @@ dialog{border:0;border-radius:12px;padding:26px;width:min(560px,94vw);box-shadow
   $('#nav').addEventListener('click', e => { if (e.target.hash === location.hash) route(); });
   addEventListener('beforeunload', save);
   MI.onstate(); route(); MI.auto();
-  if (window.PWA && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
 </script>
 </body>

@@ -6,10 +6,12 @@ Eine eingebettete Seite geht nicht, weil dort kein Web MIDI freigegeben ist. And
 - `src/content.js` Übungen, Songs, Lernweg (`PATH`), Begleitmuster; Kurznotation oben erklärt
 - `src/engine.js` Warte-Modus, Durchspielen, Lernstufen, Lektionsplan (ohne Browser testbar)
 - `src/audio.js`, `midi.js`, `score.js`, `app.js` Klang, Eingang, Noten, Oberfläche
+- `src/profiles.js` Profile: Auswahl beim Start (ab zwei Profilen), anlegen, umbenennen, löschen
 - `node build.js` baut die Datei
 - `node --test test/logic.test.js` prüft Inhalte und Logik
 - `PW=<playwright-core> CHROME=<Browser> node test/browser.js [Bildordner]` spielt die App mit simuliertem Keyboard durch
+- `PW=… CHROME=… node test/profiles.js [Bildordner]` prüft die Profile
 - `PW=… CHROME=… node test/mobile.js [Bildordner]` prüft die Webversion auf Handy- und Tabletgrösse und offline
 
-Fortschritt liegt im localStorage unter `klavierstunde.v1`. IDs der Stücke deshalb nicht ändern.
+Fortschritt liegt im localStorage, beim ersten Profil unter `klavierstunde.v1`, bei weiteren unter `klavierstunde.v1.<id>`; die Liste der Profile steht in `klavierstunde.profile`. IDs der Stücke deshalb nicht ändern.
 Klang: Salamander Grand Piano, Alexander Holm, CC BY 3.0 (gekürzt, mono). Notensatz: VexFlow, MIT.

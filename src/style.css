@@ -75,3 +75,10 @@ dialog{border:0;border-radius:12px;padding:26px;width:min(560px,94vw);box-shadow
 @media(max-width:700px){:root{--kb:84px}}
 @media(max-width:900px){#hint{display:none}.bar .grow{flex:1 1 130px}}
 @media(max-height:520px){#clock{display:none}.practice .bar h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.practice .bar button{padding:0 10px;font-size:15px}}
+/* Profile */
+#who{max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.profs{display:grid;gap:10px;margin:18px 0}.profs>div{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.profs input{flex:1 1 150px;width:auto}#p-new{border-top:1px solid var(--line);padding-top:16px}#p-new input{flex:1 1 180px;width:auto}#p-msg{min-height:1.5em;margin:6px 0}
+.gate #nav,.gate #piano,.gate #gear,.gate #who,.gate #kb{display:none}
+.gate .tile{flex:1 1 150px;border:0;text-align:left;justify-content:flex-end;padding-bottom:30px}.gate .tile h2{font-size:24px}.gate .tile:hover{background:linear-gradient(#d5d5d5,#eee 34px)}.gate .top button{background:transparent;color:#fff;border-color:#777}.gate .top button:hover{background:#333}
+@media(max-width:700px),(max-height:520px){#who{max-width:96px}}
+@media(max-width:700px){body:not(.gate) header strong{display:none}#piano{flex:1 1 90px}}
