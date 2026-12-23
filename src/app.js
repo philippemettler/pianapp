@@ -152,7 +152,7 @@
 
   // ---------- Eigene Begleitung ----------
   const editor = (o = { title: '', chords: '', ts: 4, tempo: 80, pattern: 'block' }) => {
-    main.innerHTML = `<div class="wrap">${o.id ? '' : `<h1>Eigene Songs</h1><section id="drop"><h2>Datei importieren</h2><p class="soft">MIDI (.mid) oder MusicXML (.musicxml, .xml, .mxl), zum Beispiel aus MuseScore. Der Song bleibt auf diesem Gerät. MusicXML ergibt das sauberere Notenbild.</p><label class="btn main" id="i-pick">Datei wählen<input type="file" id="i-file" ${touch ? '' : 'accept=".mid,.midi,.kar,.rmi,.musicxml,.xml,.mxl"'}></label><p class="err" id="i-err" role="alert"></p></section>`}
+    main.innerHTML = `<div class="wrap">${o.id ? '' : `<h1>Eigene Songs</h1><section id="drop"><h2>Datei importieren</h2><p class="soft">MusicXML (.musicxml, .xml, .mxl), PDF-Noten oder MIDI (.mid). Der Song bleibt auf diesem Gerät. Wenn du die Wahl hast, nimm MusicXML. PDFs müssen direkt aus einem Notenprogramm stammen, Scans und Fotos gehen nicht.</p><label class="btn main" id="i-pick">Datei wählen<input type="file" id="i-file" ${touch ? '' : 'accept=".mid,.midi,.kar,.rmi,.musicxml,.xml,.mxl,.pdf"'}></label><p class="soft" id="i-wait" role="status"></p><p class="err" id="i-err" role="alert"></p></section>`}
       ${S.own.length && !o.id ? `<h2>Gespeichert</h2>${listOf(own())}` : ''}
       <h2>Begleitung aus Akkorden</h2><p class="soft" style="margin-top:8px;max-width:68ch">Tippe die Akkorde deines Songs ein. Die App schreibt daraus Noten für beide Hände, mit kurzen Wegen zwischen den Griffen, und führt dich durch alle Übungsstufen.</p>
       <div class="form"><label class="full">Akkorde<textarea id="o-ch" rows="3" placeholder="C | G | Am | F">${esc(o.chords)}</textarea><span class="soft">Trenne Takte mit | und schreibe zwei Akkorde in einen Takt als „C G“. Ohne | gilt ein Akkord pro Takt. H und B bedeuten beide den Ton H, der Ton B heisst Bb.</span></label>
@@ -163,7 +163,13 @@
       <label>Zieltempo (Schläge pro Minute)<input id="o-bpm" type="number" min="40" max="180" value="${o.tempo}"></label></div>
       <p class="err" id="o-err"></p><button class="main" id="o-go">${o.id ? 'Änderungen speichern und üben' : 'Speichern und üben'}</button></div>`;
     if (!o.id) {
-      const open = async f => { if (!f) return; $('#i-err').textContent = ''; try { const d = await KL.imports.read(new Uint8Array(await f.arrayBuffer()), f.name); if ($('#i-file')) importer(d); } catch (e) { if ($('#i-err')) $('#i-err').textContent = e.user ? e.message : 'Diese Datei liess sich nicht lesen.'; } };
+      let busy = 0;
+      const open = async f => {
+        if (!f) return; const me = ++busy, wait = t => { if (me === busy && $('#i-wait')) $('#i-wait').textContent = t; }; $('#i-err').textContent = ''; wait('Datei wird gelesen …');
+        try { const d = await KL.imports.read(new Uint8Array(await f.arrayBuffer()), f.name, (i, n) => wait(`Seite ${i} von ${n} wird gelesen …`)); if (me === busy && $('#i-file')) importer(d); }
+        catch (e) { if (me === busy && $('#i-err')) $('#i-err').textContent = e.user ? e.message : 'Diese Datei liess sich nicht lesen.'; }
+        wait('');
+      };
       $('#i-file').onchange = e => { open(e.target.files[0]); e.target.value = ''; };
       const z = $('#drop'), over = on => z.classList.toggle('over', on); z.ondragover = e => { e.preventDefault(); over(true); }; z.ondragleave = () => over(false); z.ondrop = e => { e.preventDefault(); over(false); open(e.dataTransfer.files[0]); };
     }
@@ -191,8 +197,8 @@
       <label>Von Takt<select id="i-from">${bars(d.from)}</select></label><label>Bis Takt<select id="i-to">${bars(d.to)}</select></label></div>
       <h2>Wer spielt was?</h2><div class="list">${d.tracks.map((t, i) => `<label class="item track"><span><strong>${esc(t.name)}</strong> <span class="soft">${t.n.length} ${t.n.length === 1 ? 'Ton' : 'Töne'}</span></span><select data-role="${i}">${roles.map(([k, x]) => `<option value="${k}" ${k === d.roles[i] ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`).join('')}</div>
       <label class="check" id="i-foldrow"><input type="checkbox" id="i-fold" ${d.fold ? 'checked' : ''}><span id="i-foldt"></span></label>
-      <p class="err" id="i-err" role="alert"></p><div class="row"><button class="main" id="i-go">Speichern und üben</button><button id="i-no">Abbrechen</button></div>
-      <h2 style="margin-top:30px">Vorschau</h2><p class="soft" id="i-info"></p><div id="i-score"></div></div>`;
+      <p class="err" id="i-err" role="alert"></p><div class="row"><button class="main" id="i-go">Speichern und üben</button><button id="i-no">Abbrechen</button><button id="i-mid">Als MIDI-Datei speichern</button></div>
+      <h2 style="margin-top:30px">Vorschau</h2>${d.pdf ? `<p class="soft" id="i-pdf">Aus dem PDF gelesen. Vergleiche die Vorschau mit deinen Noten.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>${n > d.doubt.length ? ', dort ging der Rhythmus nicht auf' : ''}.` : ''}</p>` : ''}<p class="soft" id="i-info"></p><div id="i-score"></div></div>`;
     let piece = null;
     const show = async () => {
       const out = KL.imports.outside(d); $('#i-foldrow').hidden = !out; $('#i-foldt').textContent = `${out} ${out === 1 ? 'Ton liegt' : 'Töne liegen'} ausserhalb von 49 Tasten. Um Oktaven in den Bereich verschieben.`;
@@ -208,6 +214,10 @@
     $('#i-to').onchange = e => { d.to = +e.target.value; if (d.from > d.to) $('#i-from').value = d.from = d.to; show(); };
     $$('[data-role]').forEach(s => s.onchange = () => { d.roles[+s.dataset.role] = s.value; show(); });
     $('#i-fold').onchange = e => { d.fold = e.target.checked; show(); };
+    $('#i-mid').onclick = () => {
+      const title = $('#i-t').value.trim() || 'Mein Song', u = URL.createObjectURL(new Blob([KL.imports.toMidi({ ...d, title, tempo: Math.min(240, Math.max(30, num($('#i-bpm').value) || 80)) })], { type: 'audio/midi' })), a = document.createElement('a');
+      a.href = u; a.download = title.replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.mid'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1e4);
+    };
     $('#i-no').onclick = () => { setPreview(null); editor(); main.scrollTop = 0; };
     $('#i-go').onclick = () => {
       if (!piece) return; const before = S.own, prog = src.id && S.prog[src.id];

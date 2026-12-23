@@ -5,12 +5,16 @@ Eine eingebettete Seite geht nicht, weil dort kein Web MIDI freigegeben ist. And
 
 - `src/content.js` Übungen, Songs, Lernweg (`PATH`), Begleitmuster; Kurznotation oben erklärt
 - `src/engine.js` Warte-Modus, Durchspielen, Lernstufen, Lektionsplan (ohne Browser testbar)
-- `src/import.js` Import von MIDI und MusicXML: Datei lesen, Hände verteilen, Notensatz (ohne Browser testbar)
+- `src/import.js` Import von MIDI, MusicXML und PDF: Datei lesen, Hände verteilen, Notensatz, als MIDI speichern (ohne Browser testbar)
+- `src/pdfload.js`, `pdfshapes.js` pdf.js beim ersten PDF auspacken, Zeichnung einer Seite als Formen und Linien
+- `src/glyphs.js`, `glyphdata.js` Notenzeichen an der Form erkennen; die Vorlagen erzeugt `tools/glyphs.js` aus 13 freien Notenschriften (Bravura, Leland, Emmentaler, Finale Maestro und andere; enthalten sind nur kleine Rasterbilder, keine Schriften)
+- `src/omr.js` aus Formen werden Takte, Stimmen, Töne und Wiederholungen. Nur PDFs aus Notenprogrammen, keine Scans. In Vergleichen mit 31 Blättern aus MuseScore, LilyPond und Verovio stimmten rund 97 % der Töne samt Rhythmus; Takte, deren Rhythmus nicht aufgeht, meldet die Vorschau
+- `vendor/pdf*.mjs` pdf.js 6.5 (Mozilla, Apache 2.0, siehe `vendor/PDFJS-LICENSE`)
 - `src/audio.js`, `midi.js`, `score.js`, `app.js` Klang, Eingang, Noten, Oberfläche
 - `src/roland.js` Metronom eines Roland FP-30X steuern (SysEx, Adressen von Roland nicht dokumentiert)
 - `src/profiles.js` Profile: Auswahl beim Start (ab zwei Profilen), anlegen, umbenennen, löschen
 - `node build.js` baut die Datei
-- `node --test test/*.test.js` prüft Inhalte, Logik und Import
+- `node --test test/*.test.js` prüft Inhalte, Logik und Import; die Notenblätter in `test/pdf` sind selbst geschrieben
 - `PW=<playwright-core> CHROME=<Browser> node test/browser.js [Bildordner]` spielt die App mit simuliertem Keyboard durch
 - `PW=… CHROME=… node test/profiles.js [Bildordner]` prüft die Profile
 - `PW=… CHROME=… node test/import.js [Bildordner]` prüft den Import in der App
