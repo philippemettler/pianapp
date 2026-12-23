@@ -341,22 +341,25 @@
       const tick = () => { if (dead || roll.me !== me) return; const s = audio.heard() - t0, b = s / sp; onTick(b, s); if (b > end + .5) { clearInterval(timer); cancelAnimationFrame(raf); onEnd(); } };
       return perf => audio.heard(perf) - t0;
     };
-    const cursorFrame = f => { const loop = () => { raf = requestAnimationFrame(loop); f(); }; cancelAnimationFrame(raf); raf = requestAnimationFrame(loop); };
+    // Strich bei jedem Bild neu setzen. Die Bilduhr führt, die Audiouhr zieht sie sanft nach: Deren Angaben springen je nach Gerät um einige ms.
+    const cursorFrame = song => { const sp = spb(), b0 = ST[c.from], b1 = ST[c.to + 1] - .001; let off = null;
+      const loop = at => { raf = requestAnimationFrame(loop); const o = song(at) - at / 1000; off = off === null || Math.abs(o - off) > .08 ? o : off + (o - off) * .05; follow(Math.max(b0, Math.min((at / 1000 + off) / sp, b1))); };
+      cancelAnimationFrame(raf); raf = requestAnimationFrame(loop); };
     const startPlay = async () => {
       stop(); el.classList.remove('open'); view.clear(); follow.y = null; const g = new Play(notes, spb()); run = g; runBtn(); msg('');
       const back = piece.back ? S.set.melody ? piece.back.filter(x => x.bar >= c.from && x.bar <= c.to) : [] : piece.backing && S.set.melody ? flatten({ ...piece, bars: piece.backing.map(r => ({ r, l: [] })) }).filter(x => x.bar >= c.from && x.bar <= c.to).map(x => ({ ...x, v: 80 })) : [];
-      const b0 = ST[c.from], pu = KL.pulse(piece.bars[c.from]); let now = b0 - piece.ts, shown = -1;
+      const b0 = ST[c.from], pu = KL.pulse(piece.bars[c.from]); let shown = -1;
       const toSong = await roll({ countIn: piece.ts, sounding: back, click: () => S.set.metro, piano: R.ready && !!R.grid(piece, c.from, c.to),
-        onTick: (b, s) => { now = b; const k = $('#count'); if (k) k.textContent = b < b0 - .02 && b > b0 - piece.ts - .2 ? Math.max(1, Math.floor((b - b0 + piece.ts) / pu + 1.02)) : '';
+        onTick: (b, s) => { const k = $('#count'); if (k) k.textContent = b < b0 - .02 && b > b0 - piece.ts - .2 ? Math.max(1, Math.floor((b - b0 + piece.ts) / pu + 1.02)) : '';
           g.missedUntil(s).forEach(x => cls(x, 'bad'));
           if (helpMode() === 'on') { const i = notes.findIndex(x => x.t >= b - .1); if (i >= 0 && notes[i].t !== shown) { shown = notes[i].t; resetKeys(); paint(notes.filter(x => x.t === shown)); } } },
         onEnd: () => finish(g.result()) });
-      g.time = toSong; if (run === g) cursorFrame(() => follow(Math.max(b0, Math.min(now, ST[c.to + 1] - .01))));
+      g.time = toSong; if (run === g) cursorFrame(toSong);
     };
     const playDemo = async () => {
-      stop(); view.clear(); follow.y = null; demo = true; runBtn(); msg('Hör zu und verfolge die Noten.'); run = {}; let now = ST[c.from]; const lit = new Set();
-      await roll({ countIn: 0, sounding: notes, click: () => false, onTick: b => { now = b; notes.forEach(x => { const on = b >= x.t && b < x.t + x.d * .92; if (on && !lit.has(x)) { lit.add(x); cls(x, 'now'); paint([x]); } if (!on && lit.has(x)) { lit.delete(x); view.el(x)?.classList.remove('now', 'hl'); if (![...lit].some(y => y.midi === x.midi)) paint([x], false); } }); }, onEnd: () => begin() });
-      if (demo) cursorFrame(() => follow(Math.max(ST[c.from], Math.min(now, ST[c.to + 1] - .01))));
+      stop(); view.clear(); follow.y = null; demo = true; runBtn(); msg('Hör zu und verfolge die Noten.'); const me = run = {}; const lit = new Set();
+      const toSong = await roll({ countIn: 0, sounding: notes, click: () => false, onTick: b => { notes.forEach(x => { const on = b >= x.t && b < x.t + x.d * .92; if (on && !lit.has(x)) { lit.add(x); cls(x, 'now'); paint([x]); } if (!on && lit.has(x)) { lit.delete(x); view.el(x)?.classList.remove('now', 'hl'); if (![...lit].some(y => y.midi === x.midi)) paint([x], false); } }); }, onEnd: () => begin() });
+      if (run === me && toSong) cursorFrame(toSong);
     };
 
     const finish = res => {
