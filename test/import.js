@@ -12,7 +12,7 @@ const shots = process.argv[2], html = fs.readFileSync(path.join(__dirname, '../d
     const own = () => p.evaluate(() => JSON.parse(localStorage['klavierstunde.v1']).own), pick = f => p.setInputFiles('#i-file', f);
     const play = hands => p.evaluate(async h => { const o = JSON.parse(localStorage['klavierstunde.v1']).own.at(-1), by = new Map(); for (const x of KL.flatten(KL.imported(o)).filter(x => h.includes(x.hand))) by.set(x.t, [...(by.get(x.t) || []), x.midi]); for (const [, ns] of [...by].sort((a, b) => a[0] - b[0])) { ns.forEach(m => send(m, 80)); ns.forEach(m => send(m, 0)); } }, hands);
     await p.goto(url); await p.click('#piano'); await p.click('#nav a[href="#eigene"]'); await shot('1-eigene'); await fit('Eigene Songs');
-    await pick(file('noten.pdf', '%PDF-1.7')); await p.waitForFunction(() => /PDF/.test(document.querySelector('#i-err').textContent));
+    await pick(file('noten.pdf', '%PDF-1.7')); await p.waitForFunction(() => /beschädigt/.test(document.querySelector('#i-err').textContent));
     // MusicXML: beide Hände bis Stufe 3
     await pick(file('lied.mxl', F.zip([['lied.musicxml', F.demo]]))); await p.waitForSelector('#i-score svg'); A.equal(await p.inputValue('#i-t'), 'Testlied'); A.equal(await p.isVisible('#i-foldrow'), false); await p.waitForTimeout(100); await shot('2-einrichten'); await fit('Einrichten');
     await p.click('#i-go'); await p.waitForSelector('#score svg'); await p.waitForTimeout(300); await shot('3-ueben'); await fit('Üben');
@@ -36,7 +36,11 @@ const shots = process.argv[2], html = fs.readFileSync(path.join(__dirname, '../d
     // Voller Speicher: klare Meldung, nichts geht verloren
     await p.click('#nav a[href="#eigene"]'); await p.locator('[data-edit]').nth(1).click(); await p.evaluate(() => { window.set0 = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new Error('voll'); }; }); await p.click('#i-go'); A.match(await p.textContent('#i-err'), /Speicher/); await p.evaluate(() => { Storage.prototype.setItem = set0; });
     await p.click('#i-no'); await p.locator('[data-del]').nth(1).click(); await p.locator('[data-del]').nth(1).click(); A.equal((await own()).length, 1);
-    await p.click('#nav a[href="#stuecke"]'); A.match(await p.textContent('main'), /Testlied/); await c.close(); console.log(n, 'in Ordnung');
+    // PDF aus einem Notenprogramm: Vorschau, als MIDI speichern, üben
+    await pick(path.join(__dirname, 'pdf/uebung.pdf')); await p.waitForSelector('#i-score svg'); A.equal(await p.inputValue('#i-t'), 'Testblatt'); A.match(await p.textContent('#i-pdf'), /Vergleiche/); await p.waitForTimeout(100); await shot('9-pdf'); await fit('PDF');
+    const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#i-mid')]); A.equal(dl.suggestedFilename(), 'Testblatt.mid'); A.equal(fs.readFileSync(await dl.path()).toString('latin1', 0, 4), 'MThd');
+    await p.click('#i-go'); await p.waitForSelector('#score svg'); await p.waitForTimeout(300); await shot('10-pdf-ueben'); await play('r'); await p.waitForSelector('.result'); A.match(await p.textContent('.result b'), /100/); A.equal((await own()).length, 2); await p.evaluate(() => { location.hash = 'heute'; });
+    await p.click('#nav a[href="#stuecke"]'); await p.waitForFunction(() => /Testlied/.test(document.querySelector('main')?.textContent)); await c.close(); console.log(n, 'in Ordnung');
   }));
   A.deepEqual(errs, []); await b.close(); srv.close();
 })().catch(e => { console.error(e); process.exit(1); });

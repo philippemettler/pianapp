@@ -1,4 +1,4 @@
-// Import von MIDI (.mid) und MusicXML (.musicxml, .xml, .mxl). Keine Browser-Abhängigkeiten.
+// Import von MIDI (.mid), MusicXML (.musicxml, .xml, .mxl) und PDF-Noten (über pdfshapes.js und omr.js). Keine Browser-Abhängigkeiten.
 // read(bytes, name) -> Definition zum Speichern: {title,by,tempo,key,midi,bars:[[Länge,Taktart,Anzahl]],tracks:[{name,n:[[midi,Start,Dauer,Name,Stimme,Finger]]}],roles,chords,from,to,fold}
 // imported(Definition) -> Stück. Gespeicherte Zeiten: 480 pro Viertel. Notensatz: 24 pro Viertel (Sechzehntel 6, Triolenachtel 8).
 (() => {
@@ -151,6 +151,13 @@
         if (!pi) { M.sig = sig; M.implicit = me.a.implicit === 'yes'; } M.max = Math.max(M.max || 0, max);
       });
     });
+    const by = kids(kid(score, 'identification'), 'creator');
+    return assemble({ ms, labels, title: val(score, 'work', 'work-title') || val(score, 'movement-title'), by: (by.find(c => c.a.type === 'composer') ?? by[0])?.x.trim() ?? '', tempo, key });
+  };
+
+  // Takte in Spielreihenfolge zu Spuren zusammensetzen
+  const assemble = ({ ms, labels, title, by, tempo, key }) => {
+    const N = ms.length;
     ms.forEach((m, i) => {
       const [a, b] = (m.sig ||= '4/4').split('/').map(Number), full = a * 4 / b * Q; m.len = full;
       if (!m.max || m.max === full) return;
@@ -159,7 +166,7 @@
     });
     const tracks = new Map([...labels].sort((a, b) => a[0] - b[0]).map(([id, l]) => [id, { name: l.name + ([...labels.values()].some(x => x.pi === l.pi && x.staff !== l.staff) ? `, ${['oberes', 'unteres'][l.staff - 1] ?? l.staff + '.'} System` : ''), part: l.pi, n: [] }]));
     if (!tracks.size) fail('In dieser Datei sind keine Noten.');
-    const bars = [], chords = [], open = new Map(); let t = 0, total = 0;
+    const bars = [], chords = [], doubt = [], open = new Map(); let t = 0, total = 0;
     for (const i of playOrder(ms)) {
       const m = ms[i];
       for (const [id, l] of Object.entries(m.tracks)) for (const x of l) {
@@ -168,11 +175,19 @@
         if (++total > MAX) fail(TOO_BIG);
         const n = [...x.n]; n[1] = on; tracks.get(+id).n.push(n); if (x.start) open.set(k, n); else open.delete(k);
       }
-      m.chords.forEach(c => chords.push([t + c[0], c[1]])); bars.push([m.len, m.sig]); t += m.len;
+      m.chords.forEach(c => chords.push([t + c[0], c[1]])); bars.push([m.len, m.sig]); if (m.doubt) doubt.push(bars.length); t += m.len;
     }
     for (const x of tracks.values()) x.n.sort((a, b) => a[1] - b[1]);
-    const by = kids(kid(score, 'identification'), 'creator');
-    return { midi: false, title: val(score, 'work', 'work-title') || val(score, 'movement-title'), by: (by.find(c => c.a.type === 'composer') ?? by[0])?.x.trim() ?? '', tempo: tempo || 90, key: key ?? 0, bars, tracks: [...tracks.values()].filter(x => x.n.length), chords };
+    return { midi: false, title, by, tempo: tempo || 90, key: key ?? 0, bars, tracks: [...tracks.values()].filter(x => x.n.length), chords, ...(doubt.length && { doubt }) };
+  };
+
+  // ---------- PDF: Noten aus der Zeichnung lesen ----------
+  const readPdf = async (u8, onpage) => {
+    let lib; try { lib = await KL.pdfjs(); } catch { fail('Dieser Browser kann keine PDF-Noten lesen. Aktualisiere ihn oder nimm eine MusicXML-Datei.'); }
+    const pages = await KL.pdfPages(lib, u8.slice(), onpage), scan = pages.some(p => p.images) && pages.every(p => p.lines.length + p.shapes.length < 200), r = scan ? null : KL.omr.score(pages);
+    if (scan) fail('Dieses PDF ist ein Scan oder Foto. Lesen kann die App nur PDFs, die direkt aus einem Notenprogramm stammen.');
+    if (!r || !r.ms.some(m => Object.keys(m.tracks).length)) fail('In diesem PDF habe ich keine Klaviernoten gefunden.');
+    return { ...assemble(r), pdf: true };
   };
 
   // .mxl ist ein Zip-Archiv
@@ -206,17 +221,17 @@
   };
 
   const barList = d => { const out = []; let t = 0; for (const [len, sig, c = 1] of d.bars) for (let i = 0; i < c; i++) { out.push({ t, len, sig }); t += len; } return out; };
-  const read = async (u8, file = '') => {
+  const read = async (u8, file = '', onpage) => {
     if (u8.length > 2e7) fail(TOO_BIG);
-    let d; const head = String.fromCharCode(...u8.subarray(0, 4));
+    let d; const head = String.fromCharCode(...u8.subarray(0, 4)), pdf = text(u8.subarray(0, 1024)).includes('%PDF-');
     try {
       if (head === 'MThd' || head === 'RIFF') d = readMidi(u8);
       else if (head.startsWith('PK')) {
         const z = await unzip(u8); if (z.names.some(n => n.endsWith('.mscx'))) fail('Das ist eine MuseScore-Datei. Öffne sie in MuseScore und exportiere sie als MusicXML.');
         const c = z.names.includes('META-INF/container.xml') ? deep(parseXml(xmlText(await z.get('META-INF/container.xml'))), 'rootfile')[0]?.a['full-path'] : null, name = z.names.includes(c) ? c : z.names.find(n => /\.(xml|musicxml)$/i.test(n) && !n.startsWith('META-INF'));
         if (!name) fail('In diesem Archiv sind keine Noten.'); d = readXml(xmlText(await z.get(name)));
-      } else if (head === '%PDF') fail('Aus einem PDF lassen sich keine Noten lesen. Du brauchst den Song als MIDI- oder MusicXML-Datei.');
-      else { const s = xmlText(u8); if (!s.trimStart().startsWith('<')) fail('Diese Datei kenne ich nicht. Es gehen MIDI (.mid) und MusicXML (.musicxml, .xml, .mxl).'); d = readXml(s.trim()); }
+      } else if (pdf) d = await readPdf(u8, onpage);
+      else { const s = xmlText(u8); if (!s.trimStart().startsWith('<')) fail('Diese Datei kenne ich nicht. Es gehen MIDI (.mid) und MusicXML (.musicxml, .xml, .mxl) und PDF-Noten.'); d = readXml(s.trim()); }
     } catch (e) { if (e.user) throw e; fail(BROKEN); }
     d.title = (d.title || file.replace(/\.[^.]+$/, '').replace(/_+/g, ' ')).trim().slice(0, 80) || 'Mein Song'; d.by = d.by.slice(0, 80);
     d.tempo = Math.round(Math.min(240, Math.max(30, d.tempo))); d.roles = guessRoles(d);
@@ -352,5 +367,14 @@
   // Töne der Hände ausserhalb von 49 Tasten
   const outside = d => d.tracks.reduce((a, t, i) => a + ('rls'.includes(d.roles[i] || '-') ? t.n.filter(n => n[0] < 36 || n[0] > 84).length : 0), 0);
   const barCount = d => d.bars.reduce((a, b) => a + (b[2] ?? 1), 0);
-  Object.assign(KL, { imports: { read, outside, barCount }, imported });
+  // Song als MIDI-Datei: eine Spur für Tempo und Taktarten, dann eine pro Stimme
+  const toMidi = d => {
+    const num = (v, n) => Array.from({ length: n }, (_, i) => v >> 8 * (n - 1 - i) & 255), vlq = n => { const o = [n & 127]; while (n >>= 7) o.unshift(n & 127 | 128); return o; };
+    const str = s => { const u = [...new TextEncoder().encode(s)]; return [...vlq(u.length), ...u]; };
+    const chunk = ev => { let t = 0; const b = []; for (const [at, , x] of ev.sort((a, b) => a[0] - b[0] || a[1] - b[1])) { b.push(...vlq(at - t)); for (const v of x) b.push(v); t = at; } b.push(0, 255, 47, 0); return [77, 84, 114, 107, ...num(b.length, 4)].concat(b); };
+    const head = [[0, 0, [255, 3, ...str(d.title)]], [0, 0, [255, 81, 3, ...num(Math.round(6e7 / d.tempo), 3)]], [0, 0, [255, 89, 2, d.key & 255, 0]]]; let sig = ''; for (const b of barList(d)) if (b.sig !== sig) { sig = b.sig; const [n, m] = sig.split('/').map(Number); head.push([Math.round(b.t), 0, [255, 88, 4, n, Math.log2(m), 24, 8]]); }
+    const tracks = d.tracks.map((t, i) => { const ch = i % 15 + (i % 15 > 8); return chunk([[0, 0, [255, 3, ...str(t.name)]], ...t.n.flatMap(([m, on, len]) => [[Math.round(on), 2, [0x90 | ch, m, 80]], [Math.round(on + len), 1, [0x80 | ch, m, 0]]])]); });
+    return Uint8Array.from([77, 84, 104, 100, 0, 0, 0, 6, 0, 1, ...num(tracks.length + 1, 2), ...num(Q, 2)].concat(chunk(head), ...tracks));
+  };
+  Object.assign(KL, { imports: { read, outside, barCount, toMidi }, imported });
 })();

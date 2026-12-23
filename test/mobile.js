@@ -15,7 +15,7 @@ const shots = process.argv[2], T = { html: 'text/html', js: 'text/javascript', p
     if (await p.isVisible('#more')) { await p.tap('#more'); await shot('optionen'); await fit('Optionen'); }
     await p.tap('[data-h="r"]'); await p.waitForTimeout(300); await p.evaluate(async () => { const x = KL.items.find(i => i.id === 'w-fuenf-c'); for (const k of KL.flatten(x).filter(k => k.hand === 'r')) { send(k.midi, 80); send(k.midi, 0); } });
     await p.waitForSelector('.result'); await shot('ergebnis'); await fit('Ergebnis'); for (const x of await p.$$('.result button')) A.ok(await x.isVisible());
-    if (n === 'handy-hoch') { await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForTimeout(500); await c.setOffline(true); srv.closeAllConnections(); await p.reload(); await p.waitForSelector('#go'); A.ok(await p.evaluate(() => Object.keys(JSON.parse(localStorage['klavierstunde.v1']).prog).length > 0)); console.log('Offline geladen, Fortschritt noch da'); }
+    if (n === 'handy-hoch') { await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForTimeout(500); await c.setOffline(true); srv.closeAllConnections(); await p.reload(); await p.waitForSelector('#go'); A.ok(await p.evaluate(() => Object.keys(JSON.parse(localStorage['klavierstunde.v1']).prog).length > 0)); await p.evaluate(() => { location.hash = 'eigene'; }); await p.setInputFiles('#i-file', path.join(__dirname, 'pdf/uebung.pdf')); await p.waitForSelector('#i-pdf'); console.log('Offline geladen, Fortschritt noch da, PDF gelesen'); }
     A.deepEqual(errs, []);
   }));
   const cdp = await (await b.newContext()).newPage(); await cdp.goto(url); await cdp.evaluate(() => navigator.serviceWorker.ready); const s = await cdp.context().newCDPSession(cdp);
