@@ -3,17 +3,17 @@ const { chromium } = require(process.env.PW || 'playwright-core'), path = requir
 const shots = process.argv[2], near = (a, b, tol, t) => A.ok(Math.abs(a - b) <= tol, `${t}: ${a} statt ${b}`);
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROME, args: ['--autoplay-policy=no-user-gesture-required'] });
-  const open = async deny => {
+  const open = async (deny, fault = '') => {
     const pg = await b.newPage({ viewport: { width: 1366, height: 768 } }), errs = []; pg.on('pageerror', e => errs.push(e.stack)); pg.errs = errs;
-    await pg.addInitScript(deny => {
+    await pg.addInitScript(([deny, fault]) => {
       window.log = []; window.asked = []; const piano = { bpm: 108, beat: 3, on: false, hello: false }; window.piano = piano;
       window.IN = { name: 'FP-30X', type: 'input', state: 'connected', open: async () => {}, onmidimessage: null };
       window.OUT = { name: 'FP-30X', type: 'output', state: 'connected', send(d, at) { const now = performance.now(); at = Math.max(now, at || 0); if (!asked.at(-1)) throw new Error('kein SysEx'); setTimeout(() => {
         const a = d.slice(8, 12).join(' '), v = d.slice(12, -2); if (a === '1 0 3 6') piano.hello = true; if (!piano.hello) return; log.push({ a, v, at });
-        if (a === '1 0 3 9') piano.bpm = v[0] * 128 + v[1]; if (a === '1 0 2 31') piano.beat = v[0]; if (a === '1 0 3 26') piano.on = !!v[0];
-        if (d[7] === 0x11) { const x = [1, 0, 1, 8, piano.bpm >> 7, piano.bpm & 127]; IN.onmidimessage?.({ data: new Uint8Array([0xf0, 0x41, 0x10, 0, 0, 0, 0x28, 0x12, ...x, (128 - x.reduce((s, y) => s + y, 0) % 128) % 128, 0xf7]) }); } }, at - now); } };
+        if (a === '1 0 3 9') piano.bpm = v[0] * 128 + v[1]; if (a === '1 0 2 31') piano.beat = v[0]; if (a === '1 0 3 26' && fault !== 'stumm') piano.on = !!v[0];
+        if (d[7] === 0x11 && fault !== 'antwortlos') { const x = d[11] === 8 ? [1, 0, 1, 8, piano.bpm >> 7, piano.bpm & 127] : [1, 0, 1, 15, +piano.on]; IN.onmidimessage?.({ data: new Uint8Array([0xf0, 0x41, 0x10, 0, 0, 0, 0x28, 0x12, ...x, (128 - x.reduce((s, y) => s + y, 0) % 128) % 128, 0xf7]) }); } }, at - now); } };
       navigator.requestMIDIAccess = async o => { asked.push(!!o?.sysex); if (o?.sysex && deny) throw new DOMException('nein', 'NotAllowedError'); return { inputs: new Map([['1', IN]]), outputs: new Map([['1', OUT]]), onstatechange: null }; };
-    }, deny);
+    }, [deny, fault]);
     await pg.goto('file://' + path.resolve(__dirname, '../dist/klavierstunde.html#stuecke')); await pg.waitForTimeout(300); await pg.click('#piano'); await pg.waitForTimeout(200); return pg;
   };
   const enable = async pg => { await pg.click('#gear'); await pg.check('#s-rol'); await pg.waitForTimeout(700); };
@@ -45,5 +45,13 @@ const shots = process.argv[2], near = (a, b, tol, t) => A.ok(Math.abs(a - b) <= 
   // Freigabe abgelehnt: Üben geht weiter, die App klickt selbst
   const no = await open(true); await enable(no); A.match(await no.textContent('#s-rolm'), /erlaubt die Steuerung/); A.equal(await no.evaluate(() => KL.midiIn.state), 'on'); await no.click('#s-ok');
   await no.click('[data-open="ode-bass"]'); await no.waitForSelector('#score svg'); await no.click('[data-mode="play"]'); await no.waitForTimeout(300); await no.evaluate(() => { window.clicks = 0; KL.audio.click = () => clicks++; }); await no.click('#run'); await no.waitForFunction(() => clicks > 2); A.equal(await no.evaluate(() => log.length), 0); A.deepEqual(no.errs, []);
+
+  // Klavier antwortet gar nicht oder startet sein Metronom nicht: Die App klickt alle Viertel, die Eins betont
+  for (const fault of ['antwortlos', 'stumm']) {
+    const q = await open(false, fault); await enable(q); await q.click('#s-ok'); await q.click('[data-open="ode-bass"]'); await q.waitForSelector('#score svg'); await q.click('[data-mode="play"]'); await q.waitForTimeout(400);
+    A.match(await q.textContent('#metro-src'), fault === 'stumm' ? /Klavier/ : /App/); await q.evaluate(() => { window.clicks = []; KL.audio.click = (t, s) => clicks.push([t, s]); }); await q.click('#run'); await q.waitForFunction(() => clicks.length >= 8, null, { timeout: 15000 });
+    const k = await q.evaluate(() => clicks), step = k[1][0] - k[0][0]; k.slice(1).forEach((x, i) => near(x[0] - k[i][0], step, .01, fault + ' Abstand')); const first = k.findIndex(x => x[1]); A.equal(first, fault === 'stumm' ? 3 : 0); k.slice(first).forEach((x, i) => A.equal(x[1], i % 4 === 0));
+    A.match(await q.textContent('#metro-src'), /App/); A.deepEqual(q.errs, []); await q.close(); console.log(fault, 'in Ordnung');
+  }
   console.log('Roland-Metronom in Ordnung'); await b.close();
 })().catch(e => { console.error(e); process.exit(1); });

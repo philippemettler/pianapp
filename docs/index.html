@@ -1487,9 +1487,12 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
   let queued = [];
   audio.note = (m, vel, when, dur) => { const v = play(m, vel, when, app); if (!v) return; release(v, when + dur); queued.push(v); if (queued.length > 200) queued = queued.slice(-100); };
   audio.click = (when, strong) => {
-    const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = strong ? 1650 : 1100;
-    g.gain.setValueAtTime(strong ? .5 : .3, when); g.gain.exponentialRampToValueAtTime(.001, when + .05);
-    o.connect(g).connect(master); o.start(when); o.stop(when + .06); queued.push({ s: o, g });
+    // Die Eins klingt als helles Glöckchen, die übrigen Schläge als kurzes, tieferes Klopfen
+    for (const [hz, vol, len] of strong ? [[2093, .5, .16], [4186, .2, .09]] : [[880, .5, .045]]) {
+      const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = hz;
+      g.gain.setValueAtTime(vol, when); g.gain.exponentialRampToValueAtTime(.001, when + len);
+      o.connect(g).connect(master); o.start(when); o.stop(when + len + .01); queued.push({ s: o, g });
+    }
   };
   audio.hush = () => { queued.forEach(v => { try { v.s.stop(); } catch { /* schon beendet */ } }); queued = []; };
 })();
@@ -1542,9 +1545,10 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
   const msg = (cmd, addr, data) => [0xf0, ...HEAD, cmd, ...addr, ...data, sum([...addr, ...data]), 0xf7];
   const set = (addr, ...data) => msg(0x12, [1, 0, ...addr], data);
   const hello = () => set([3, 6], 1); // ohne diese Anmeldung ignoriert das Klavier die übrigen Befehle
-  const tempo = bpm => set([3, 9], bpm >> 7, bpm & 127), sw = on => set([3, 0x1a], +on), beat = code => set([2, 0x1f], code);
-  const askTempo = () => msg(0x11, [1, 0, 1, 8], [0, 0, 0, 2]);
-  const readTempo = d => { const h = [0xf0, ...HEAD, 0x12, 1, 0, 1, 8]; return d.length === h.length + 4 && h.every((x, i) => d[i] === x) && sum([...d.slice(8, 14)]) === d[14] ? d[12] * 128 + d[13] : null; };
+  const tempo = bpm => set([3, 9], bpm >> 7, bpm & 127), sw = on => set([3, 0x1a], +on), beat = code => set([2, 0x1f], code), plain = () => set([2, 0x20], 0); // kein Rhythmusmuster, nur die Schläge
+  const askTempo = () => msg(0x11, [1, 0, 1, 8], [0, 0, 0, 2]), askStatus = () => msg(0x11, [1, 0, 1, 0xf], [0, 0, 0, 1]);
+  const read = (d, addr, n) => { const h = [0xf0, ...HEAD, 0x12, 1, 0, 1, addr]; return d.length === h.length + n + 2 && h.every((x, i) => d[i] === x) && sum([...d.slice(8, 12 + n)]) === d[12 + n] ? [...d.slice(12, 12 + n)] : null; };
+  const readTempo = d => { const v = read(d, 8, 2); return v && v[0] * 128 + v[1]; }, readStatus = d => { const v = read(d, 0xf, 1); return v && !!v[0]; };
 
   // Kann das Klavier den Takten von..bis folgen? code: 0 ohne Betonung, 1 bis 5 für 2 bis 6 Schläge. null: Taktwechsel, die App klickt selbst.
   const grid = (piece, from, to) => {
@@ -1553,15 +1557,19 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
     const n = Math.round(lens[0]); return { code: lens.every(x => Math.round(x) === n) && n >= 2 && n <= 6 ? n - 1 : 0 };
   };
 
-  const GAP = 20; let next = 0, want = null, until = 0;
-  const R = KL.roland = { enabled: false, running: false, reply: null, onreply() {}, grid, bytes: { hello, tempo, sw, beat, askTempo, readTempo },
+  const GAP = 20, PATIENCE = 350; let next = 0, want = null, until = 0;
+  const R = KL.roland = { enabled: false, running: false, reply: null, sure: false, deaf: false, onreply() {}, grid, bytes: { hello, tempo, sw, beat, plain, askTempo, askStatus, readTempo, readStatus },
     get on() { return R.enabled && KL.midiIn.sysexOk && !!KL.midiIn.out; },
-    connect() { if (!R.on) return; R.reply = null; next = 0; R.running = false; for (const ms of [0, 150, 450]) setTimeout(() => R.on && !R.running && (send(hello()), want && push()), ms); }, // über Bluetooth kann die erste Anmeldung verloren gehen
+    // Die App schweigt nur, wenn das Klavier nachweislich antwortet
+    get ready() { return R.on && R.reply !== null && !R.deaf; },
+    connect() { if (!R.on) return; R.reply = null; R.deaf = false; next = 0; R.running = false; for (const ms of [0, 150, 450]) setTimeout(() => R.on && !R.running && (send(hello()), want && push()), ms); }, // über Bluetooth kann die erste Anmeldung verloren gehen
     set(bpm, code) { want = [Math.min(500, Math.max(10, bpm)), code]; if (R.on) push(); },
-    prepare() { send(hello()); send(sw(false)); push(false); },
-    start(at) { R.running = true; until = at; send(sw(true), at); },
+    prepare() { send(hello()); send(sw(false)); send(plain()); push(false); },
+    start(at) { R.running = true; R.sure = false; until = at; send(sw(true), at); for (const ms of [60, 180]) send(askStatus(), at + ms); },
+    // Meldet das Klavier sein Metronom nach dem Start nicht als laufend, übernimmt die App
+    failed() { if (!R.running || R.sure || performance.now() < until + PATIENCE) return false; R.stop(); R.deaf = true; R.onreply(); return true; },
     stop(at = performance.now()) { if (!R.running) return; R.running = false; send(sw(false), Math.max(at, until + GAP)); },
-    receive(d) { const t = readTempo(d); if (t !== null) { R.reply = t; R.onreply(); } }
+    receive(d) { const t = readTempo(d); if (t !== null) { R.reply = t; R.onreply(); } if (readStatus(d) && R.running && performance.now() >= until) R.sure = true; }
   };
   // Zwischen zwei Befehlen etwas Abstand; Start und Stopp tragen ihren genauen Zeitpunkt
   const send = (bytes, at) => { const now = performance.now(); if (at === undefined) { at = Math.max(now, next); next = at + GAP; } try { KL.midiIn.out?.send(bytes, at); } catch { /* gerade abgezogen */ } };
@@ -1805,9 +1813,9 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
   const soundOn = () => S.set.soundBy[deviceKey()] ?? !MI.isRoland(deviceKey());
   const applySound = () => { audio.sound = soundOn(); audio.setVolume(S.set.volume); };
   MI.sysex = R.enabled = !!S.set.roland;
-  const lagKey = () => R.on ? 'lagR' : 'lag'; // der Klick aus dem Klavier hat einen anderen Versatz als der aus der App
-  const rolandState = () => !S.set.roland ? '' : MI.state !== 'on' ? 'Verbinde zuerst das Klavier.' : !MI.sysexOk ? 'Der Browser erlaubt die Steuerung des Klaviers nicht. Erlaube „MIDI-Geräte steuern“ über das Symbol links in der Adressleiste und lade die Seite neu.' : !MI.out ? 'Das Klavier nimmt gerade keine Befehle an. Schliesse die Roland-App und verbinde neu.' : R.reply ? `Verbunden. Das Klavier meldet Tempo ${R.reply}.` : 'Eingeschaltet. Öffne eine Übung, dann erscheint hier das Tempo, das dein Klavier meldet.';
-  R.onreply = () => { const m = $('#s-rolm'); if (m) m.textContent = rolandState(); };
+  const lagKey = () => R.ready ? 'lagR' : 'lag'; // der Klick aus dem Klavier hat einen anderen Versatz als der aus der App
+  const rolandState = () => !S.set.roland ? '' : MI.state !== 'on' ? 'Verbinde zuerst das Klavier.' : !MI.sysexOk ? 'Der Browser erlaubt die Steuerung des Klaviers nicht. Erlaube „MIDI-Geräte steuern“ über das Symbol links in der Adressleiste und lade die Seite neu.' : !MI.out ? 'Das Klavier nimmt gerade keine Befehle an. Schliesse die Roland-App und verbinde neu.' : R.deaf ? 'Das Klavier hat sein Metronom nicht gestartet, deshalb klickt die App. Mit „Neu verbinden“ versuchst du es noch einmal.' : R.reply ? `Verbunden. Das Klavier meldet Tempo ${R.reply}.` : 'Eingeschaltet. Öffne eine Übung, dann erscheint hier das Tempo, das dein Klavier meldet.';
+  R.onreply = () => { const m = $('#s-rolm'); if (m) m.textContent = rolandState(); P?.source(); };
   MI.choice = S.set.input; MI.octave = S.set.octave;
   MI.onstate = () => {
     const b = $('#piano'), t = { on: MI.names.join(', '), none: 'Kein Klavier gefunden', busy: 'Klavier belegt', denied: 'MIDI nicht erlaubt', system: 'MIDI nicht verfügbar', unsupported: 'Browser ohne MIDI', idle: 'Klavier verbinden' }[MI.state];
@@ -1833,7 +1841,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       <label>Lautstärke des Klavierklangs<input type="range" id="s-vol" min="0" max="1" step=".05" value="${s.volume}"></label>
       <label>Oktavlage des Keyboards<select id="s-oct">${[-2, -1, 0, 1, 2].map(o => `<option value="${o}" ${o === s.octave ? 'selected' : ''}>${o ? (o > 0 ? '+' : '−') + Math.abs(o) + (Math.abs(o) > 1 ? ' Oktaven' : ' Oktave') : 'Normal'}</option>`).join('')}</select><span class="soft">Ändere das, wenn deine tiefste Taste unten nicht ganz links aufleuchtet (49 Tasten).</span></label>
       ${s.roland || [...MI.all || [], MI.out?.name || ''].some(MI.isRoland) ? `<label class="check"><input type="checkbox" id="s-rol" ${s.roland ? 'checked' : ''}> Metronom des Roland nutzen: Die App stellt Tempo und Takt am Klavier ein und startet es beim Durchspielen</label><p class="soft" id="s-rolm" aria-live="polite">${rolandState()}</p>` : ''}
-      <label><span>Zeitversatz ausgleichen${R.on ? ' (Metronom des Klaviers)' : ''}: <span id="s-lagv">${s[lagKey()] || 0}</span> ms</span><input type="range" id="s-lag" min="-100" max="300" step="10" value="${s[lagKey()] || 0}"><span class="soft">Stelle das höher, wenn die App dich beim Durchspielen als zu spät meldet, obwohl du genau im Klick spielst.</span></label>
+      <label><span>Zeitversatz ausgleichen${R.ready ? ' (Metronom des Klaviers)' : ''}: <span id="s-lagv">${s[lagKey()] || 0}</span> ms</span><input type="range" id="s-lag" min="-100" max="300" step="10" value="${s[lagKey()] || 0}"><span class="soft">Stelle das höher, wenn die App dich beim Durchspielen als zu spät meldet, obwohl du genau im Klick spielst.</span></label>
       <label class="check"><input type="checkbox" id="s-fin" ${s.fingers ? 'checked' : ''}> Fingersätze in den Noten zeigen</label></div>
       <div class="row"><button id="s-re">Neu verbinden</button><button id="s-exp">Fortschritt sichern</button><label class="btn row" style="cursor:pointer">Sicherung laden<input type="file" id="s-imp" accept=".json" hidden></label><button class="main" id="s-ok">Fertig</button></div>
       <p class="soft" style="font-size:14px;margin-top:10px">Sichern und Laden gelten für ${KL.profiles.list().length > 1 ? `das Profil „${esc(KL.profiles.nameOf(KL.profiles.current() || who))}“` : 'dein Profil'}. Laden ersetzt dessen Fortschritt.</p><p id="s-msg" class="err"></p><p class="soft" style="font-size:13px;margin-top:12px">Klavierklang: Salamander Grand Piano von Alexander Holm, CC BY 3.0. Notensatz: VexFlow. Schrift: Instrument Sans.</p>`;
@@ -1997,6 +2005,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
     const ms = all.map(x => x.midi), lo = Math.min(36, ...ms), hi = Math.max(84, ...ms); setKeys(lo < 36 ? Math.max(21, lo - lo % 12) : 36, hi > 84 ? Math.min(108, Math.ceil(hi / 12) * 12) : 84);
     const el = document.createElement('div'); el.className = 'practice'; main.replaceChildren(el);
     $$('#nav a').forEach(a => a.classList.remove('on'));
+    const metroName = () => 'Metronom' + (!R.on ? '' : !R.grid(piece, c.from, c.to) ? ' (App, wegen Taktwechsel)' : R.ready ? ' (Klavier)' : ' (App)');
     const p0 = () => KL.pulse(piece.bars[c.from]);
     // Das Klavier kennt nur ganze Schläge pro Minute, die App richtet sich dann danach
     const bpm = () => R.on ? Math.min(500, Math.max(10, Math.round(piece.tempo * c.speed / p0()))) * p0() : Math.round(piece.tempo * c.speed), spb = () => 60 / bpm();
@@ -2009,7 +2018,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
         <label>Tempo <select id="spd">${[...new Set([.4, .5, .6, .7, .8, .9, 1, 1.1, c.speed])].sort().map(s => `<option value="${s}" ${s === c.speed ? 'selected' : ''}>${Math.round(piece.tempo * s / KL.pulse(piece.bars[0]))} (${Math.round(s * 100)} %)</option>`).join('')}</select></label>
         <label>Takte <select id="from" aria-label="Von Takt">${piece.bars.map((_, i) => `<option value="${i}" ${i === c.from ? 'selected' : ''}>${i + 1}</option>`).join('')}</select> bis <select id="to" aria-label="Bis Takt">${piece.bars.map((_, i) => `<option value="${i}" ${i === c.to ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label>
         <label>Tastenhilfe <select id="help">${[['auto', 'Automatisch'], ['on', 'Immer'], ['err', 'Nur bei Fehlern'], ['off', 'Aus']].map(([k, t]) => `<option value="${k}" ${S.set.help === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-        ${c.mode === 'play' ? `<label><input type="checkbox" id="metro" ${S.set.metro ? 'checked' : ''}>Metronom${R.on ? R.grid(piece, c.from, c.to) ? ' (Klavier)' : ' (App, wegen Taktwechsel)' : ''}</label>${piece.backing || piece.back ? `<label><input type="checkbox" id="mel" ${S.set.melody ? 'checked' : ''}>${piece.back ? 'Übrige Stimmen' : 'Melodie'} mitspielen</label>` : ''}` : ''}</div>
+        ${c.mode === 'play' ? `<label><input type="checkbox" id="metro" ${S.set.metro ? 'checked' : ''}><span id="metro-src">${metroName()}</span></label>${piece.backing || piece.back ? `<label><input type="checkbox" id="mel" ${S.set.melody ? 'checked' : ''}>${piece.back ? 'Übrige Stimmen' : 'Melodie'} mitspielen</label>` : ''}` : ''}</div>
         <div class="sheet"><div id="score"></div><div id="cursor" hidden></div></div><div id="count" aria-hidden="true"></div>`;
       const set = f => { stop(); f(); c.stage = null; chrome(); draw(); };
       const more = on => { el.classList.toggle('open', on); $('#more').setAttribute('aria-expanded', on); }; more(el.classList.contains('open'));
@@ -2065,8 +2074,8 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       let ci = 0, si = 0; const q = [...sounding].sort((a, b) => a.t - b.t);
       // Metronom im Klavier: Es startet auf einer Eins und läuft im selben Tempo weiter. Bis es läuft, klickt die App.
       const perfAt = b => performance.now() + (t0 + b * sp - audio.heard()) * 1000, free = piano && !R.grid(piece, c.from, c.to).code;
-      const pulseAt = (b, strong, want) => { if (piano && want && !R.running && (strong || free)) R.start(perfAt(b)); else if (R.running && !want) R.stop(perfAt(b) - 40); if (want && !R.running) audio.click(t0 + b * sp, strong); };
-      const pump = () => { const lim = audio.ctx.currentTime + .15;
+      const pulseAt = (b, strong, want) => { if (piano && !R.deaf && want && !R.running && (strong || free)) R.start(perfAt(b)); else if (R.running && !want) R.stop(perfAt(b) - 40); if (want && !R.running) audio.click(t0 + b * sp, strong); };
+      const pump = () => { if (R.failed()) msg('Das Klavier startet sein Metronom nicht. Die App klickt weiter.'); const lim = audio.ctx.currentTime + .15;
         for (; ci < clicks.length && t0 + clicks[ci][0] * sp < lim; ci++) pulseAt(...clicks[ci], clicks[ci][0] < b0 || click());
         if (R.running && t0 + end * sp < lim) R.stop(perfAt(end) - 40);
         for (; si < q.length && t0 + q[si].t * sp < lim; si++) audio.note(q[si].midi, q[si].v || 72, t0 + q[si].t * sp, q[si].d * sp * .95); };
@@ -2082,7 +2091,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       stop(); el.classList.remove('open'); view.clear(); follow.y = null; const g = new Play(notes, spb()); run = g; runBtn(); msg('');
       const back = piece.back ? S.set.melody ? piece.back.filter(x => x.bar >= c.from && x.bar <= c.to) : [] : piece.backing && S.set.melody ? flatten({ ...piece, bars: piece.backing.map(r => ({ r, l: [] })) }).filter(x => x.bar >= c.from && x.bar <= c.to).map(x => ({ ...x, v: 80 })) : [];
       const b0 = ST[c.from], pu = KL.pulse(piece.bars[c.from]); let shown = -1;
-      const toSong = await roll({ countIn: piece.ts, sounding: back, click: () => S.set.metro, piano: R.on && !!R.grid(piece, c.from, c.to),
+      const toSong = await roll({ countIn: piece.ts, sounding: back, click: () => S.set.metro, piano: R.ready && !!R.grid(piece, c.from, c.to),
         onTick: (b, s) => { const k = $('#count'); if (k) k.textContent = b < b0 - .02 && b > b0 - piece.ts - .2 ? Math.max(1, Math.floor((b - b0 + piece.ts) / pu + 1.02)) : '';
           g.missedUntil(s).forEach(x => cls(x, 'bad'));
           if (helpMode() === 'on') { const i = notes.findIndex(x => x.t >= b - .1); if (i >= 0 && notes[i].t !== shown) { shown = notes[i].t; resetKeys(); paint(notes.filter(x => x.t === shown)); } } },
@@ -2138,6 +2147,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       toggle() { if (!view || !notes?.length) return; if (c.mode === 'wait') begin(); else if (run && !demo) begin(); else startPlay(); },
       redraw(all) { if (all) chrome(); draw(); },
       halt() { stop(); },
+      source() { const e = $('#metro-src'); if (e) e.textContent = metroName(); },
       tick() { if (document.hidden || Date.now() - lastInput > 9e4) return; S.log[day()] = (S.log[day()] || 0) + 1; if (block) { block.sec++; clock(); } if (S.log[day()] % 5 === 0) save(); },
       destroy() { stop(); setKeys(36, 84); awake(false); dead = true; P = null; save(); }
     };
