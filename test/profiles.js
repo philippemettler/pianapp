@@ -19,7 +19,7 @@ const shots = process.argv[2], html = fs.readFileSync(path.join(__dirname, '../d
     await p.fill('#p-name', '<b>Ben'); await p.click('#p-new button'); await shot('profile'); await fit('Profile'); A.equal(await p.textContent('#who'), 'Anna');
     const id = (await store('klavierstunde.profile'))[1].id, K2 = 'klavierstunde.v1.' + id;
     await loaded(() => p.click('[data-use]')); A.equal(await p.textContent('#who'), '<b>Ben'); await p.click('#nav a[href="#fortschritt"]'); A.match(await p.textContent('main'), /Noch nichts/);
-    await p.evaluate(() => { location.hash = 'heute'; }); await p.selectOption('#mins', '15'); await shot('heute'); await fit('Heute mit Namen');
+    await p.evaluate(() => { location.hash = 'heute'; }); await p.click('[data-min="15"]'); await shot('heute'); await fit('Heute mit Namen');
     A.equal((await store(K2)).minutes, 15); A.equal((await store(K2)).set.octave, 1); A.equal((await store(K2)).set.fingers, true);
     A.equal((await store('klavierstunde.v1')).prog['ode-bass'].stage, 4); A.equal((await store('klavierstunde.v1')).minutes, 30);
     // Neu geöffnet: Auswahl, danach der alte Fortschritt
