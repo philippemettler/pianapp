@@ -1,4 +1,4 @@
-# Klavierstunde
+# PianApp
 
 Übungsapp in einer einzigen HTML-Datei: `dist/klavierstunde.html` in Chrome oder Edge öffnen.
 Eine eingebettete Seite geht nicht, weil dort kein Web MIDI freigegeben ist. Android braucht eine https-Adresse: dafür ist `docs/` da (GitHub Pages, Branch main, Ordner /docs), installierbar und offline nutzbar.
@@ -12,6 +12,7 @@ Eine eingebettete Seite geht nicht, weil dort kein Web MIDI freigegeben ist. And
 - `vendor/pdf*.mjs` pdf.js 6.5 (Mozilla, Apache 2.0, siehe `vendor/PDFJS-LICENSE`)
 - `src/audio.js`, `midi.js`, `score.js`, `app.js` Klang, Eingang, Noten, Oberfläche
 - `src/roland.js` Metronom eines Roland FP-30X steuern (SysEx, Adressen von Roland nicht dokumentiert)
+- `src/logo.svg` Logo (Kopfzeile, Browser-Tab); `node tools/icons.js` erzeugt daraus die App-Icons `src/icon-*.png`
 - `src/profiles.js` Profile: Auswahl beim Start (ab zwei Profilen), anlegen, umbenennen, löschen
 - `node build.js` baut die Datei
 - `node --test test/*.test.js` prüft Inhalte, Logik und Import; die Notenblätter in `test/pdf` sind selbst geschrieben
@@ -22,6 +23,7 @@ Eine eingebettete Seite geht nicht, weil dort kein Web MIDI freigegeben ist. And
 - `PW=… CHROME=… node test/roland.js [Bildordner]` prüft das Klavier-Metronom mit simuliertem FP-30X
 - `PW=… CHROME=… node test/mobile.js [Bildordner]` prüft die Webversion auf Handy- und Tabletgrösse und offline
 
+Die App hiess früher „Klavierstunde“. Dateiname und Speicherschlüssel heissen weiter so, damit der Fortschritt erhalten bleibt.
 Fortschritt liegt im localStorage, beim ersten Profil unter `klavierstunde.v1`, bei weiteren unter `klavierstunde.v1.<id>`; die Liste der Profile steht in `klavierstunde.profile`. IDs der Stücke deshalb nicht ändern. Importierte Songs liegen im selben Eintrag unter `own`, mit `tracks` statt `chords`.
 Schrift: Instrument Sans (SIL OFL, `vendor/INSTRUMENT-SANS-LICENSE`), eingebettet. Farben, Zeichen und Umbruchstellen stehen in `src/style.css`; Blau gehört der rechten Hand, Orange der linken.
 Klang: Salamander Grand Piano, Alexander Holm, CC BY 3.0 (gekürzt, mono). Notensatz: VexFlow, MIT.
