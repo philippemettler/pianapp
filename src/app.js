@@ -3,15 +3,19 @@
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const main = $('#main');
+  if (window.PWA && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+  const who = KL.profiles.current();
+  if (!who) return KL.profiles.gate(); // nach der Wahl lädt die Seite neu
+  KL.profiles.button();
   const CAT = { warmup: 'Warmup', coord: 'Beidhändig', acc: 'Begleitmuster', read: 'Blattspiel', song: 'Song', own: 'Eigene Begleitung' };
 
   // ---------- Speicher ----------
-  const KEY = 'klavierstunde.v1';
+  const KEY = KL.profiles.keyOf(who.id);
   const S = Object.assign({ prog: {}, log: {}, own: [], minutes: 30, lesson: null, readN: 0,
     set: { volume: .8, soundBy: {}, input: 'auto', octave: 0, fingers: true, lag: 0, metro: true, help: 'auto', melody: true } }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })());
   S.set.lag ??= 0;
   const touch = matchMedia('(pointer:coarse)').matches;
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* privates Fenster: läuft ohne Speicher weiter */ } };
+  const save = () => { if (KL.profiles.list().every(p => p.id !== who.id)) return; /* Profil gelöscht */ try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* privates Fenster: läuft ohne Speicher weiter */ } };
   const day = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const own = () => S.own.map(o => KL.custom(o));
   const readLevel = () => Math.min(4, 1 + Math.floor((S.prog.blatt?.passes ?? 0) / 3));
@@ -89,7 +93,7 @@
       <label><span>Zeitversatz ausgleichen: <span id="s-lagv">${s.lag}</span> ms</span><input type="range" id="s-lag" min="-100" max="300" step="10" value="${s.lag}"><span class="soft">Stelle das höher, wenn die App dich beim Durchspielen als zu spät meldet, obwohl du genau im Klick spielst.</span></label>
       <label class="check"><input type="checkbox" id="s-fin" ${s.fingers ? 'checked' : ''}> Fingersätze in den Noten zeigen</label></div>
       <div class="row"><button id="s-re">Neu verbinden</button><button id="s-exp">Fortschritt sichern</button><label class="btn row" style="cursor:pointer">Sicherung laden<input type="file" id="s-imp" accept=".json" hidden></label><button class="main" id="s-ok">Fertig</button></div>
-      <p id="s-msg" class="err"></p><p class="soft" style="font-size:13px;margin-top:12px">Klavierklang: Salamander Grand Piano von Alexander Holm, CC BY 3.0. Notensatz: VexFlow.</p>`;
+      <p class="soft" style="font-size:14px;margin-top:10px">Sichern und Laden gelten für ${KL.profiles.list().length > 1 ? `das Profil „${esc(KL.profiles.nameOf(KL.profiles.current() || who))}“` : 'dein Profil'}. Laden ersetzt dessen Fortschritt.</p><p id="s-msg" class="err"></p><p class="soft" style="font-size:13px;margin-top:12px">Klavierklang: Salamander Grand Piano von Alexander Holm, CC BY 3.0. Notensatz: VexFlow.</p>`;
     const on = (id, ev, f) => $(id).addEventListener(ev, f);
     on('#s-in', 'change', e => { s.input = MI.choice = e.target.value; save(); MI.rewire(); });
     on('#s-snd', 'change', e => { s.soundBy[deviceKey()] = e.target.checked; applySound(); save(); });
@@ -98,7 +102,7 @@
     on('#s-lag', 'input', e => { s.lag = +e.target.value; $('#s-lagv').textContent = s.lag; save(); });
     on('#s-fin', 'change', e => { s.fingers = e.target.checked; save(); P?.redraw(); });
     on('#s-re', 'click', () => MI.connect()); on('#s-ok', 'click', () => d.close());
-    on('#s-exp', 'click', () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); a.download = `klavierstunde-${day()}.json`; a.click(); });
+    on('#s-exp', 'click', () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); const p = KL.profiles.current(); a.download = `klavierstunde-${p?.name ? p.name.replace(/[^\p{L}\p{N}]+/gu, '-') + '-' : ''}${day()}.json`; a.click(); });
     on('#s-imp', 'change', async e => { try { const x = JSON.parse(await e.target.files[0].text()); if (!x.prog || !x.set || !Array.isArray(x.own)) throw 0; Object.assign(S, x); save(); location.reload(); } catch { $('#s-msg').textContent = 'Diese Datei ist keine Sicherung der Klavierstunde.'; } });
     if (!d.open) d.showModal();
   };
@@ -178,7 +182,9 @@
     wantLock = on;
     try { if (on && !lock && !document.hidden) { const l = lock = await navigator.wakeLock.request('screen'); l.addEventListener('release', () => { if (lock === l) lock = null; }); if (!wantLock) l.release(); } else if (!on) lock?.release(); } catch { lock = null; }
   };
-  document.addEventListener('visibilitychange', () => { if (document.hidden) return save(); if (wantLock) awake(true); if (audio.ctx) audio.start().catch(() => {}); });
+  // Android hält die App im Hintergrund offen: nach einer längeren Pause neu fragen, wer übt
+  let left = 0;
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { left = Date.now(); return save(); } if (left && Date.now() - left > 30 * 60e3 && KL.profiles.list().length > 1) return KL.profiles.use(null); if (wantLock) awake(true); if (audio.ctx) audio.start().catch(() => {}); });
 
   // ---------- Üben ----------
   const practice = (piece, { lesson: inLesson = false, cfg } = {}) => {
@@ -334,5 +340,4 @@
   $('#nav').addEventListener('click', e => { if (e.target.hash === location.hash) route(); });
   addEventListener('beforeunload', save);
   MI.onstate(); route(); MI.auto();
-  if (window.PWA && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
