@@ -1,6 +1,6 @@
 {
- "name": "Klavierstunde",
- "short_name": "Klavierstunde",
+ "name": "PianApp",
+ "short_name": "PianApp",
  "lang": "de",
  "start_url": "./",
  "scope": "./",
@@ -9,7 +9,7 @@
   "fullscreen",
   "standalone"
  ],
- "background_color": "#f5f6f8",
+ "background_color": "#0d152c",
  "theme_color": "#f5f6f8",
  "icons": [
   {
