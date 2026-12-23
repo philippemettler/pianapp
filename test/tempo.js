@@ -1,7 +1,9 @@
 // Prüft die automatische Temposteigerung beim Durchspielen. PW=… CHROME=… node test/tempo.js [Bildordner]
-const { chromium } = require(process.env.PW || 'playwright-core'), path = require('path'), A = require('assert');
+const { chromium } = require(process.env.PW || 'playwright-core'), path = require('path'), fs = require('fs'), http = require('http'), A = require('assert');
 const shots = process.argv[2];
 (async () => {
+  // Über http wie im Netz: Bei file:// ist der Speicher nach einem Seitenwechsel im Testbrowser manchmal leer
+  const srv = http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end(fs.readFileSync(path.join(__dirname, '../dist/klavierstunde.html'))); }); await new Promise(r => srv.listen(0, r));
   const b = await chromium.launch({ executablePath: process.env.CHROME, args: ['--autoplay-policy=no-user-gesture-required'] });
   await Promise.all([['laptop', 1366, 768], ['handy', 412, 800], ['handy-quer', 800, 360]].map(async ([name, width, height]) => {
     const pg = await (await b.newContext({ viewport: { width, height }, hasTouch: name !== 'laptop' })).newPage(), errs = []; pg.on('pageerror', e => errs.push(e.stack));
@@ -9,10 +11,10 @@ const shots = process.argv[2];
     await pg.addInitScript(() => {
       const k = { name: 'KONTROL S49', type: 'input', state: 'connected', open: async () => {} }; navigator.requestMIDIAccess = async () => ({ inputs: new Map([['1', k]]) });
       window.send = (m, v) => k.onmidimessage({ data: [v ? 144 : 128, m, v], timeStamp: performance.now() });
-      if (location.protocol === 'file:') localStorage['klavierstunde.v1'] ??= JSON.stringify({ prog: { 'ode-bass': { stage: 3, runs: [], last: 1 } } });
+      if (location.protocol === 'http:') localStorage['klavierstunde.v1'] ??= JSON.stringify({ prog: { 'ode-bass': { stage: 3, runs: [], last: 1 } } });
     });
     const open = async () => {
-      await pg.goto('about:blank'); await pg.goto('file://' + path.resolve(__dirname, '../dist/klavierstunde.html#stuecke'));
+      await pg.goto('about:blank'); await pg.goto(`http://localhost:${srv.address().port}/#stuecke`);
       // Kurzes, schnelles Stück; die App spielt sich bei jedem Vorzähler selbst, solange autoplay gesetzt ist
       await pg.evaluate(() => { const p = KL.items.find(i => i.id === 'ode-bass'), c = KL.audio; p.bars = p.bars.slice(0, 2); p.tempo = 200; window.autoplay = true; window.starts = []; let last = 0;
         const o = c.click; c.click = (t, s) => { o(t, s); if (t - last > 2.2 || !last) { const sp = 60 / (200 * +document.querySelector('#spd').value); starts.push(+document.querySelector('#spd').value);
@@ -41,5 +43,5 @@ const shots = process.argv[2];
     await pg.selectOption('#goal', '0'); await pg.waitForTimeout(200); await pg.click('#run'); await result('Das sitzt'); A.ok(!(await row()).includes('Anhalten')); await open(); A.deepEqual([await pg.inputValue('#goal'), await pg.inputValue('#spd')], ['0', '1']);
     A.deepEqual(errs, []);
   }));
-  console.log('Temposteigerung in Ordnung'); await b.close();
+  console.log('Temposteigerung in Ordnung'); await b.close(); srv.close();
 })().catch(e => { console.error(e); process.exit(1); });
