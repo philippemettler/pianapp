@@ -1,5 +1,5 @@
 (() => {
-  const { items, PATTERNS, STAGES, PASS, PLAN, flatten, select, starts, stageFor, Wait, Play, weakSpot, midiIn: MI, roland: R, audio } = KL;
+  const { items, PATTERNS, STAGES, PASS, PLAN, flatten, select, starts, stageFor, stageAt, rampStart, rampNext, Wait, Play, weakSpot, midiIn: MI, roland: R, audio } = KL;
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const main = $('#main');
@@ -11,7 +11,7 @@
 
   // ---------- Speicher ----------
   const KEY = KL.profiles.keyOf(who.id);
-  const S = Object.assign({ prog: {}, log: {}, own: [], minutes: 30, lesson: null, readN: 0,
+  const S = Object.assign({ prog: {}, log: {}, own: [], goal: {}, minutes: 30, lesson: null, readN: 0,
     set: { volume: .8, soundBy: {}, input: 'auto', octave: 0, fingers: true, lag: 0, metro: true, help: 'auto', melody: true } }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })());
   S.set.lag ??= 0;
   const touch = matchMedia('(pointer:coarse)').matches;
@@ -257,8 +257,12 @@
     P?.destroy(); setPreview(null); audio.start().catch(() => {}); MI.state === 'idle' && MI.connect();
     const n = piece.bars.length, isRead = piece.cat === 'read';
     const st = isRead ? 4 : Math.min(stageFor(piece, stageOf(piece.id)), 5);
-    const c = cfg || { stage: st, hands: STAGES[st].hands, mode: STAGES[st].mode, speed: STAGES[st].speed, from: 0, to: n - 1 };
-    const all = flatten(piece), ST = starts(piece); let view, notes, run = null, timer, raf, demo = false, dead = false, fails = 0;
+    // Temposteigerung: Zieltempo je Stück, ein und aus für alle. Blattspiel bekommt nach jedem Spiel ein neues Blatt.
+    const goal = () => isRead || S.set.ramp === false ? 0 : S.goal[piece.id] ?? 1;
+    const stageCfg = (s, speed) => { const play = STAGES[s].mode === 'play' && !isRead; speed ??= play && goal() ? rampStart(stageOf(piece.id), goal()) : STAGES[s].speed; return { stage: play ? stageAt(speed) : s, hands: STAGES[s].hands, mode: STAGES[s].mode, speed, from: 0, to: n - 1 }; };
+    const c = cfg || stageCfg(st);
+    const pace = v => { c.speed = v; c.stage = c.mode === 'play' && c.hands === 'rl' && c.from === 0 && c.to === n - 1 ? stageAt(v) : null; };
+    const all = flatten(piece), ST = starts(piece); let view, notes, run = null, timer, raf, demo = false, dead = false, fails = 0, onward = null, wait;
     const ms = all.map(x => x.midi), lo = Math.min(36, ...ms), hi = Math.max(84, ...ms); setKeys(lo < 36 ? Math.max(21, lo - lo % 12) : 36, hi > 84 ? Math.min(108, Math.ceil(hi / 12) * 12) : 84);
     const el = document.createElement('div'); el.className = 'practice'; main.replaceChildren(el);
     $$('#nav a').forEach(a => a.classList.remove('on'));
@@ -271,17 +275,19 @@
       el.innerHTML = `<div class="bar"><button id="back">Zurück</button><div class="grow"><h2>${esc(piece.title)}${piece.sub ? `, ${esc(piece.sub)}` : ''}</h2><span id="msg" aria-live="polite"></span><span id="hint" class="soft" style="font-size:15px">${esc(piece.hint || '')}</span></div><button id="more" aria-expanded="false" aria-controls="opts">Optionen</button><button id="demo">Vorspielen</button><button id="run" class="main"></button>${L ? `<span id="clock" class="soft"></span><button id="next">${L.i + 1 < L.blocks.length ? 'Nächster Baustein' : 'Lektion beenden'}</button>` : ''}</div>
         <div class="bar opts" id="opts"><span class="seg" role="group" aria-label="Hände">${[['r', 'Rechts'], ['l', 'Links'], ['rl', 'Beide']].map(([k, t]) => `<button data-h="${k}" class="${c.hands === k ? 'on' : ''}" aria-pressed="${c.hands === k}">${t}</button>`).join('')}</span>
         <span class="seg" role="group" aria-label="Modus">${[['wait', 'App wartet'], ['play', 'Durchspielen']].map(([k, t]) => `<button data-mode="${k}" class="${c.mode === k ? 'on' : ''}" aria-pressed="${c.mode === k}">${t}</button>`).join('')}</span>
-        <label>Tempo <select id="spd">${[...new Set([.4, .5, .6, .7, .8, .9, 1, 1.1, c.speed])].sort().map(s => `<option value="${s}" ${s === c.speed ? 'selected' : ''}>${Math.round(piece.tempo * s / KL.pulse(piece.bars[0]))} (${Math.round(s * 100)} %)</option>`).join('')}</select></label>
+        <label>Tempo <select id="spd">${[...new Set([.4, .5, .6, .7, .8, .9, 1, 1.1, 1.2, c.speed])].sort().map(s => `<option value="${s}" ${s === c.speed ? 'selected' : ''}>${Math.round(piece.tempo * s / KL.pulse(piece.bars[0]))} (${Math.round(s * 100)} %)</option>`).join('')}</select></label>
+        ${c.mode === 'play' && !isRead ? `<label>Steigern bis <select id="goal"><option value="0">Aus</option>${[.6, .7, .8, .9, 1, 1.1, 1.2].map(s => `<option value="${s}" ${s === goal() ? 'selected' : ''}>${Math.round(s * 100)} %</option>`).join('')}</select></label>` : ''}
         <label>Takte <select id="from" aria-label="Von Takt">${piece.bars.map((_, i) => `<option value="${i}" ${i === c.from ? 'selected' : ''}>${i + 1}</option>`).join('')}</select> bis <select id="to" aria-label="Bis Takt">${piece.bars.map((_, i) => `<option value="${i}" ${i === c.to ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label>
         <label>Tastenhilfe <select id="help">${[['auto', 'Automatisch'], ['on', 'Immer'], ['err', 'Nur bei Fehlern'], ['off', 'Aus']].map(([k, t]) => `<option value="${k}" ${S.set.help === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         ${c.mode === 'play' ? `<label><input type="checkbox" id="metro" ${S.set.metro ? 'checked' : ''}>Metronom${R.on ? R.grid(piece, c.from, c.to) ? ' (Klavier)' : ' (App, wegen Taktwechsel)' : ''}</label>${piece.backing || piece.back ? `<label><input type="checkbox" id="mel" ${S.set.melody ? 'checked' : ''}>${piece.back ? 'Übrige Stimmen' : 'Melodie'} mitspielen</label>` : ''}` : ''}</div>
         <div class="sheet"><div id="score"></div><div id="cursor" hidden></div></div><div id="count" aria-hidden="true"></div>`;
-      const set = f => { stop(); f(); c.stage = null; chrome(); draw(); };
+      const set = f => { stop(); c.stage = null; f(); chrome(); draw(); };
       const more = on => { el.classList.toggle('open', on); $('#more').setAttribute('aria-expanded', on); }; more(el.classList.contains('open'));
       $('#more').onclick = () => more(!el.classList.contains('open'));
       $('#back').onclick = () => { route(); }; if (L) $('#next').onclick = () => startBlock(L.i + 1);
       $$('[data-h]', el).forEach(b => b.onclick = () => set(() => { c.hands = b.dataset.h; }));
-      $$('[data-mode]', el).forEach(b => b.onclick = () => set(() => { c.mode = b.dataset.mode; }));
+      $$('[data-mode]', el).forEach(b => b.onclick = () => set(() => { const change = c.mode !== b.dataset.mode; c.mode = b.dataset.mode; if (change && c.mode === 'play' && goal()) pace(rampStart(stageOf(piece.id), goal())); }));
+      if ($('#goal')) $('#goal').onchange = e => set(() => { const g = +e.target.value; S.set.ramp = g > 0; if (g) S.goal[piece.id] = g; save(); pace(g && c.speed >= g ? rampStart(stageOf(piece.id), g) : c.speed); });
       $('#spd').onchange = e => set(() => { c.speed = +e.target.value; });
       $('#from').onchange = e => set(() => { c.from = +e.target.value; c.to = Math.max(c.to, c.from); });
       $('#to').onchange = e => set(() => { c.to = +e.target.value; c.from = Math.min(c.to, c.from); });
@@ -318,7 +324,7 @@
       if (c.mode === 'wait') { run = new Wait(notes); msg(''); show(); } else { $('#cursor').hidden = true; msg(''); $('.sheet').scrollTop = 0; }
       runBtn();
     };
-    const stop = () => { clearInterval(timer); cancelAnimationFrame(raf); audio.hush(); R.stop(); roll.me = null; run = null; demo = false; const k = $('#count'); if (k) k.textContent = ''; $('.result')?.remove(); resetKeys(); };
+    const stop = () => { clearInterval(wait); onward = null; clearInterval(timer); cancelAnimationFrame(raf); audio.hush(); R.stop(); roll.me = null; run = null; demo = false; const k = $('#count'); if (k) k.textContent = ''; $('.result')?.remove(); resetKeys(); };
 
     // Gemeinsamer Zeitgeber für Durchspielen und Vorspielen
     const roll = async ({ countIn, sounding, click, piano = false, onTick, onEnd }) => {
@@ -363,23 +369,34 @@
       p.last = Date.now(); p.runs = [...(p.runs || []), { d: day(), s: res.score, st: c.stage }].slice(-30);
       const staged = full && c.stage !== null;
       if (ok && staged) { if (isRead) p.passes = (p.passes || 0) + 1; else p.stage = Math.max(p.stage, stageFor(piece, c.stage + 1)); }
+      const climbing = c.mode === 'play' && goal() > 0, faster = climbing && ok ? rampNext(c.speed, goal()) : null, due = L && block.sec >= block.min * 60;
       if (isRead) S.readN++; save(); fails = ok ? 0 : fails + 1;
-      const weak = weakSpot(res, c.from, c.to), go = s => practice(piece, { lesson: inLesson, cfg: { stage: s, hands: STAGES[s].hands, mode: STAGES[s].mode, speed: STAGES[s].speed, from: 0, to: n - 1 } });
+      const weak = weakSpot(res, c.from, c.to), go = (s, speed) => practice(piece, { lesson: inLesson, cfg: stageCfg(s, speed) });
       const facts = res.mode === 'wait' ? [`${res.clean} von ${res.total} Stellen auf Anhieb richtig`, res.wrong ? `${res.wrong} falsche ${res.wrong === 1 ? 'Taste' : 'Tasten'}` : 'kein falscher Ton']
         : [`${res.hit} von ${res.total} Tönen getroffen`, `${res.wrong} falsch`, `${res.missed} ausgelassen`, `${res.inTime} % der Treffer im Takt`];
       const uneven = res.mode === 'play' && res.hit ? res.early > res.hit * .25 && res.early > res.late ? 'Du kommst oft zu früh. Atme mit dem Metronom und lass die Töne länger liegen.' : res.late > res.hit * .25 ? `Du kommst im Mittel ${res.median} ms zu spät. Schau in den Noten eine Stelle voraus. Fühlt es sich genau an, gleiche den Zeitversatz in den Einstellungen aus.` : '' : '';
       const nextS = isRead ? null : staged ? stageFor(piece, c.stage + 1) : Math.min(p.stage, 5);
       const B = [];
-      if (isRead) B.push(['Neues Blatt', () => practice(getItem('blatt'), { lesson: inLesson })]);
-      else if (cfg?.back !== undefined && ok) B.push(['Zurück zum ganzen Stück', () => go(cfg.back)]);
-      else if (ok && nextS < 6) B.push([staged ? 'Weiter: ' + STAGES[nextS].name : 'Ganzes Stück üben', () => go(nextS)]);
-      if (!ok && fails >= 2 && c.mode === 'play' && c.speed > .45) B.push(['Etwas langsamer', () => { c.speed = Math.round((c.speed - .1) * 10) / 10; c.stage = null; chrome(); draw(); }]);
-      if (weak && !isRead) B.push([`Takte ${weak[0] + 1} und ${weak[1] + 1} üben`, () => practice(piece, { lesson: inLesson, cfg: { stage: null, hands: c.hands, mode: 'wait', speed: c.speed, from: weak[0], to: weak[1], back: c.stage ?? cfg?.back ?? Math.min(p.stage, 5) } })]);
-      B.push(['Nochmal', () => { $('.result')?.remove(); c.mode === 'play' ? startPlay() : begin(); }]);
-      if (L && block.sec >= block.min * 60) B.unshift([L.i + 1 < L.blocks.length ? 'Nächster Baustein' : 'Lektion beenden', () => startBlock(L.i + 1)]);
+      if (faster) {
+        onward = async () => { stop(); pace(faster); chrome(); await draw(); if (!dead) startPlay(); };
+        B.push([`Weiter mit ${Math.round(faster * 100)} %`, () => onward?.()]);
+      }
+      else if (isRead) B.push(['Neues Blatt', () => practice(getItem('blatt'), { lesson: inLesson })]);
+      else if (cfg?.back !== undefined && ok) B.push(['Zurück zum ganzen Stück', () => go(cfg.back, cfg.backSpeed)]);
+      else if (ok && nextS < 6 && !(climbing && full && c.hands === 'rl' && c.speed >= 1)) { const named = staged || (climbing && full && c.hands === 'rl'); B.push([named ? 'Weiter: ' + STAGES[nextS].name : 'Ganzes Stück üben', () => go(nextS, named ? STAGES[nextS].speed : undefined)]); }
+      if (!ok && fails >= 2 && c.mode === 'play' && c.speed > .45) B.push(['Etwas langsamer', () => { stop(); const v = Math.round((c.speed - .1) * 10) / 10; if (goal()) pace(v); else { c.speed = v; c.stage = null; } chrome(); draw(); }]);
+      if (weak && !isRead) B.push([`Takte ${weak[0] + 1} und ${weak[1] + 1} üben`, () => practice(piece, { lesson: inLesson, cfg: { stage: null, hands: c.hands, mode: 'wait', speed: c.speed, from: weak[0], to: weak[1], back: c.stage ?? cfg?.back ?? Math.min(p.stage, 5), backSpeed: climbing && full && c.hands === 'rl' ? c.speed : c.stage === null ? cfg?.backSpeed : undefined } })]);
+      B.push(['Nochmal', () => { c.mode === 'play' ? startPlay() : begin(); }]);
+      if (due) B.unshift([L.i + 1 < L.blocks.length ? 'Nächster Baustein' : 'Lektion beenden', () => startBlock(L.i + 1)]);
       const r = document.createElement('section'); r.className = 'result'; r.setAttribute('aria-label', 'Auswertung');
-      r.innerHTML = `<b>${res.score} %</b><div><h2>${ok ? staged && !isRead && nextS >= 6 ? 'Stück geschafft' : 'Das sitzt' : res.score >= 60 ? 'Fast, ab 85 % geht es weiter' : 'Das braucht noch etwas Zeit'}</h2><p>${facts.join(', ')}.${uneven ? ' ' + uneven : ''}</p><div class="heat" role="img" aria-label="Fehler pro Takt">${Array.from({ length: c.to - c.from + 1 }, (_, i) => { const x = res.bars[c.from + i], q = x ? x.bad / x.total : 0; return `<i class="${q >= .4 ? 'x' : q > 0 ? 'm' : ''}">${c.from + i + 1}</i>`; }).join('')}</div></div><div class="row">${B.map((b, i) => `<button class="${i ? '' : 'main'}">${b[0]}</button>`).join('')}</div>`;
+      r.innerHTML = `<b>${res.score} %</b><div><h2>${faster ? `Das sitzt, weiter mit ${Math.round(faster * 100)} % Tempo` : ok && climbing && c.speed >= goal() && nextS < 6 ? 'Zieltempo erreicht' : ok ? staged && !isRead && nextS >= 6 ? 'Stück geschafft' : 'Das sitzt' : res.score >= 60 ? 'Fast, ab 85 % geht es weiter' : 'Das braucht noch etwas Zeit'}</h2><p>${facts.join(', ')}.${uneven ? ' ' + uneven : ''}</p><div class="heat" role="img" aria-label="Fehler pro Takt">${Array.from({ length: c.to - c.from + 1 }, (_, i) => { const x = res.bars[c.from + i], q = x ? x.bad / x.total : 0; return `<i class="${q >= .4 ? 'x' : q > 0 ? 'm' : ''}">${c.from + i + 1}</i>`; }).join('')}</div></div><div class="row">${B.map((b, i) => `<button class="${i ? '' : 'main'}">${b[0]}</button>`).join('')}</div>`;
       el.append(r); $$('.row button', r).forEach((b, i) => b.onclick = B[i][1]); $('.row button', r).focus();
+      if (faster && !due) { // Hände bleiben am Klavier: Das Stück startet von selbst schneller. Ist die Zeit des Bausteins um, entscheidet der Spieler.
+        const b = $('.row button', r), name = b.textContent, halt = document.createElement('button'); let left = 6;
+        const hold = () => { clearInterval(wait); b.textContent = name; halt.remove(); };
+        const step = () => { if (document.hidden || $('#settings').open || el.classList.contains('open')) return hold(); if (!--left) return onward(); b.textContent = `${name} (${left})`; };
+        halt.textContent = 'Anhalten'; halt.onclick = () => { hold(); b.focus(); }; b.after(halt); step(); if (halt.isConnected) wait = setInterval(step, 1000);
+      }
     };
 
     P = {
@@ -397,7 +414,7 @@
         }
       },
       off(m) { if (run && !demo && c.mode === 'wait') { run.off(m); mark(m, 'good', false); if (helpMode() === 'on') paint(run.step?.notes.filter(x => x.midi === m) || []); } },
-      toggle() { if (!view || !notes?.length) return; if (c.mode === 'wait') begin(); else if (run && !demo) begin(); else startPlay(); },
+      toggle() { if (!view || !notes?.length) return; if (onward) return onward(); if (c.mode === 'wait') begin(); else if (run && !demo) begin(); else startPlay(); },
       redraw(all) { if (all) chrome(); draw(); },
       halt() { stop(); },
       tick() { if (document.hidden || Date.now() - lastInput > 9e4) return; S.log[day()] = (S.log[day()] || 0) + 1; if (block) { block.sec++; clock(); } if (S.log[day()] % 5 === 0) save(); },

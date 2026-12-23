@@ -102,6 +102,14 @@
   // Spielt nur eine Hand, entfallen die Stufen der anderen und „Beide Hände“
   const stageFor = (piece, s) => piece.only === 'r' && (s === 1 || s === 2) ? 3 : piece.only === 'l' && s === 0 ? 1 : piece.only === 'l' && s === 2 ? 3 : s;
 
+  // Temposteigerung: langsam beginnen, nach jedem gelungenen Durchspielen 10 Punkte schneller bis zum Ziel.
+  // Wer schon eine Tempostufe geschafft hat, beginnt bei der zuletzt geschafften.
+  const tenth = x => Math.round(x * 10) / 10;
+  const rampStart = (stage, goal) => tenth(Math.max(.4, Math.min(Math.max(.6, STAGES[Math.min(5, Math.max(3, stage))].speed - .2), goal - .2)));
+  const rampNext = (speed, goal) => speed >= goal ? null : Math.min(goal, tenth(speed + .1));
+  // Stufe, die ein Durchspielen in diesem Tempo prüft; Zwischentempi prüfen keine
+  const stageAt = speed => { const i = STAGES.findIndex(s => s.mode === 'play' && s.speed === speed); return i < 0 ? null : i; };
+
   // ---------- Lektion ----------
   const PLAN = { 15: { warmup: 3, coord: 4, song: 8 }, 30: { warmup: 5, coord: 6, acc: 7, read: 3, song: 9 }, 45: { warmup: 6, coord: 9, acc: 10, read: 5, song: 15 } };
   const pickItem = (pool, prog, now, skip = []) => {
@@ -123,5 +131,5 @@
     return { cat, min, id: (cat === 'warmup' ? pickWarmup(pool, prog) : pickItem(pool, prog, now)).id };
   });
 
-  Object.assign(KL, { starts, pulse, flatten, select, Wait, Play, weakSpot, STAGES, stageFor, PASS, PLAN, pickItem, pickWarmup, makeLesson });
+  Object.assign(KL, { starts, pulse, flatten, select, Wait, Play, weakSpot, STAGES, stageFor, stageAt, rampStart, rampNext, PASS, PLAN, pickItem, pickWarmup, makeLesson });
 })();

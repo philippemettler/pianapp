@@ -18,6 +18,7 @@ Eine eingebettete Seite geht nicht, weil dort kein Web MIDI freigegeben ist. And
 - `PW=<playwright-core> CHROME=<Browser> node test/browser.js [Bildordner]` spielt die App mit simuliertem Keyboard durch
 - `PW=… CHROME=… node test/profiles.js [Bildordner]` prüft die Profile
 - `PW=… CHROME=… node test/import.js [Bildordner]` prüft den Import in der App
+- `PW=… CHROME=… node test/tempo.js [Bildordner]` prüft die automatische Temposteigerung
 - `PW=… CHROME=… node test/roland.js [Bildordner]` prüft das Klavier-Metronom mit simuliertem FP-30X
 - `PW=… CHROME=… node test/mobile.js [Bildordner]` prüft die Webversion auf Handy- und Tabletgrösse und offline
 

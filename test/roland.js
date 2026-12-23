@@ -36,6 +36,11 @@ const shots = process.argv[2], near = (a, b, tol, t) => A.ok(Math.abs(a - b) <= 
   await pg.waitForSelector('.result', { timeout: 20000 }); const s = await sw(); A.deepEqual(s.map(x => x.v[0]), [0, 1, 0]);
   near(s[2].at - s[1].at, 12 * sp - 40, 40, 'Dauer Vorzähler plus zwei Takte'); A.equal(await pg.evaluate(() => clicks.length), 0); const t = await pg.textContent('.result p'); console.log(t); A.match(t, /100 % der Treffer im Takt/);
 
+  // Temposteigerung: Nach einem gelungenen Durchspielen startet das Klavier-Metronom von selbst im höheren Tempo
+  await pg.selectOption('#spd', '0.9'); await pg.waitForTimeout(400); A.equal(await pg.evaluate(() => piano.bpm), Math.round(tempo * .9)); await pg.evaluate(() => { log.length = 0; }); await pg.click('#run'); await pg.waitForFunction(() => piano.on);
+  await pg.evaluate(([at, sp]) => { for (const n of KL.flatten(KL.items.find(i => i.id === 'ode-bass')).filter(n => n.bar < 2 && n.hand === 'r')) setTimeout(() => { const t = at + (4 + n.t) * sp; IN.onmidimessage({ data: [0x90, n.midi, 80], timeStamp: t }); IN.onmidimessage({ data: [0x80, n.midi, 0], timeStamp: t + 50 }); }, at + (4 + n.t) * sp - performance.now()); }, [(await sw()).at(-1).at, 60000 / Math.round(tempo * .9)]);
+  await pg.waitForSelector('text=Anhalten', { timeout: 20000 }); await pg.waitForFunction(t => piano.on && piano.bpm === t, tempo, { timeout: 10000 }); await pg.click('#run'); await pg.waitForTimeout(250); A.equal(await pg.evaluate(() => piano.on), false);
+
   // Abbruch schaltet das Metronom sofort aus; ohne Häkchen zählt es nur vor
   await pg.evaluate(() => { log.length = 0; }); await pg.click('#run'); await pg.waitForFunction(() => piano.on); await pg.click('#run'); await pg.waitForTimeout(250); A.equal(await pg.evaluate(() => piano.on), false);
   await pg.uncheck('#metro'); await pg.evaluate(() => { log.length = 0; }); await pg.click('#run'); await pg.waitForFunction(() => log.filter(x => x.a === '1 0 3 26').length === 3, null, { timeout: 9000 }); const q = await sw(); near(q[2].at - q[1].at, 4 * sp - 40, 40, 'nur Vorzähler'); await pg.click('#back');
