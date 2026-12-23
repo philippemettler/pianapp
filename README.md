@@ -7,12 +7,14 @@ Eine eingebettete Seite geht nicht, weil dort kein Web MIDI freigegeben ist. And
 - `src/engine.js` Warte-Modus, Durchspielen, Lernstufen, Lektionsplan (ohne Browser testbar)
 - `src/import.js` Import von MIDI und MusicXML: Datei lesen, Hände verteilen, Notensatz (ohne Browser testbar)
 - `src/audio.js`, `midi.js`, `score.js`, `app.js` Klang, Eingang, Noten, Oberfläche
+- `src/roland.js` Metronom eines Roland FP-30X steuern (SysEx, Adressen von Roland nicht dokumentiert)
 - `src/profiles.js` Profile: Auswahl beim Start (ab zwei Profilen), anlegen, umbenennen, löschen
 - `node build.js` baut die Datei
 - `node --test test/*.test.js` prüft Inhalte, Logik und Import
 - `PW=<playwright-core> CHROME=<Browser> node test/browser.js [Bildordner]` spielt die App mit simuliertem Keyboard durch
 - `PW=… CHROME=… node test/profiles.js [Bildordner]` prüft die Profile
 - `PW=… CHROME=… node test/import.js [Bildordner]` prüft den Import in der App
+- `PW=… CHROME=… node test/roland.js [Bildordner]` prüft das Klavier-Metronom mit simuliertem FP-30X
 - `PW=… CHROME=… node test/mobile.js [Bildordner]` prüft die Webversion auf Handy- und Tabletgrösse und offline
 
 Fortschritt liegt im localStorage, beim ersten Profil unter `klavierstunde.v1`, bei weiteren unter `klavierstunde.v1.<id>`; die Liste der Profile steht in `klavierstunde.profile`. IDs der Stücke deshalb nicht ändern. Importierte Songs liegen im selben Eintrag unter `own`, mit `tracks` statt `chords`.
