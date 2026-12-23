@@ -23,4 +23,5 @@ Eine eingebettete Seite geht nicht, weil dort kein Web MIDI freigegeben ist. And
 - `PW=… CHROME=… node test/mobile.js [Bildordner]` prüft die Webversion auf Handy- und Tabletgrösse und offline
 
 Fortschritt liegt im localStorage, beim ersten Profil unter `klavierstunde.v1`, bei weiteren unter `klavierstunde.v1.<id>`; die Liste der Profile steht in `klavierstunde.profile`. IDs der Stücke deshalb nicht ändern. Importierte Songs liegen im selben Eintrag unter `own`, mit `tracks` statt `chords`.
+Schrift: Instrument Sans (SIL OFL, `vendor/INSTRUMENT-SANS-LICENSE`), eingebettet. Farben, Zeichen und Umbruchstellen stehen in `src/style.css`; Blau gehört der rechten Hand, Orange der linken.
 Klang: Salamander Grand Piano, Alexander Holm, CC BY 3.0 (gekürzt, mono). Notensatz: VexFlow, MIT.

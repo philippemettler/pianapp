@@ -32,7 +32,7 @@
     if (active) use(null);
   };
 
-  const button = () => { const b = $('#who'), p = current(); b.textContent = p?.name || (list().length > 1 && p ? nameOf(p) : 'Profile'); b.title = 'Profile verwalten'; };
+  const button = () => { const b = $('#who'), p = current(); b.innerHTML = `<span>${esc(p?.name || (list().length > 1 && p ? nameOf(p) : 'Profile'))}</span>`; b.title = 'Profile verwalten'; };
   const manage = (msg = '') => {
     const d = $('#profiles'), l = list(), now = current()?.id;
     d.innerHTML = `<h2>Profile</h2><p class="soft" style="margin-top:6px">Jedes Profil hat eigenen Fortschritt, eigene Lektionen und eigene Begleitungen. Alles bleibt auf diesem Gerät. Es gibt kein Passwort.</p>
@@ -50,7 +50,7 @@
   };
   const gate = () => {
     document.body.classList.add('gate');
-    $('#main').innerHTML = `<div class="today"><div class="wrap"><div class="top"><h1>Wer übt heute?</h1><button id="g-edit">Profile verwalten</button></div><div class="tiles">${list().map(p => `<button class="tile" data-who="${esc(p.id)}"><h2>${esc(nameOf(p))}</h2></button>`).join('')}</div></div></div>`;
+    $('#main').innerHTML = `<div class="wrap today"><div class="top"><h1>Wer übt heute?</h1><button id="g-edit">Profile verwalten</button></div><div class="people">${list().map(p => `<button class="person" data-who="${esc(p.id)}"><i aria-hidden="true">${esc([...nameOf(p)][0].toUpperCase())}</i><h2>${esc(nameOf(p))}</h2></button>`).join('')}</div></div>`;
     document.querySelectorAll('[data-who]').forEach(b => b.onclick = () => use(b.dataset.who));
     $('#g-edit').onclick = () => manage();
   };

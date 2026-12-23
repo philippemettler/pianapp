@@ -22,7 +22,7 @@
   const getItem = id => id === 'blatt' ? KL.sightread(readLevel(), 1 + S.readN * 7919 + Math.floor(Date.now() / 1000)) : items.find(i => i.id === id) || own().find(i => i.id === id);
   const stageOf = id => S.prog[id]?.stage ?? (items.find(i => i.id === id)?.cat === 'warmup' ? 2 : 0);
   const dots = id => id === 'blatt' ? '' : `<div class="dots" role="img" aria-label="${stageOf(id)} von 6 Stufen geschafft">${STAGES.map((_, i) => `<i class="${i < stageOf(id) ? 'on' : ''}"></i>`).join('')}</div>`;
-  const stageName = id => id === 'blatt' ? `Stufe ${readLevel()}` : stageOf(id) >= 6 ? 'Geschafft, zur Auffrischung' : `Als Nächstes: ${STAGES[stageOf(id)].name}`;
+  const stageName = id => id === 'blatt' ? `Stufe ${readLevel()}` : stageOf(id) >= 6 ? 'Zur Auffrischung' : STAGES[stageOf(id)].name;
 
   // ---------- Klaviatur ----------
   let LO = 36, HI = 84, keyEl = {};
@@ -87,7 +87,7 @@
     busy: esc(MI.error), denied: 'Der MIDI-Zugriff ist blockiert. Erlaube ihn über das Symbol links in der Adressleiste und lade die Seite neu.',
     system: 'Der Browser kommt nicht an das MIDI-System des Computers. Starte den Browser neu und verbinde noch einmal.',
     unsupported: 'Dieser Browser kann kein MIDI. Öffne die Datei in Chrome oder Edge.', on: ''
-  })[MI.state] + (MI.state === 'on' ? (audio.sound ? 'Der Klavierklang kommt aus der App.' : 'Der Klang kommt aus deinem Klavier.') : ' ' + (touch ? 'Zum Ausprobieren kannst du unten auf die Tasten tippen.' : 'Zum Ausprobieren gehen auch Maus und Computertasten A bis K.'));
+  })[MI.state] + (MI.state === 'on' ? (audio.sound ? 'Der Klavierklang kommt aus der App.' : 'Der Klang kommt aus deinem Klavier.') : ' ' + (touch ? 'Zum Ausprobieren kannst du beim Üben unten auf die Tasten tippen.' : 'Zum Ausprobieren gehen beim Üben auch Maus und Computertasten A bis K.'));
   $('#piano').onclick = async () => { audio.start().catch(() => {}); if (MI.state === 'on') return settings(); await MI.connect(); if (MI.state !== 'on') settings(); };
   $('#gear').onclick = () => settings();
 
@@ -102,7 +102,7 @@
       <label><span>Zeitversatz ausgleichen${R.on ? ' (Metronom des Klaviers)' : ''}: <span id="s-lagv">${s[lagKey()] || 0}</span> ms</span><input type="range" id="s-lag" min="-100" max="300" step="10" value="${s[lagKey()] || 0}"><span class="soft">Stelle das höher, wenn die App dich beim Durchspielen als zu spät meldet, obwohl du genau im Klick spielst.</span></label>
       <label class="check"><input type="checkbox" id="s-fin" ${s.fingers ? 'checked' : ''}> Fingersätze in den Noten zeigen</label></div>
       <div class="row"><button id="s-re">Neu verbinden</button><button id="s-exp">Fortschritt sichern</button><label class="btn row" style="cursor:pointer">Sicherung laden<input type="file" id="s-imp" accept=".json" hidden></label><button class="main" id="s-ok">Fertig</button></div>
-      <p class="soft" style="font-size:14px;margin-top:10px">Sichern und Laden gelten für ${KL.profiles.list().length > 1 ? `das Profil „${esc(KL.profiles.nameOf(KL.profiles.current() || who))}“` : 'dein Profil'}. Laden ersetzt dessen Fortschritt.</p><p id="s-msg" class="err"></p><p class="soft" style="font-size:13px;margin-top:12px">Klavierklang: Salamander Grand Piano von Alexander Holm, CC BY 3.0. Notensatz: VexFlow.</p>`;
+      <p class="soft" style="font-size:14px;margin-top:10px">Sichern und Laden gelten für ${KL.profiles.list().length > 1 ? `das Profil „${esc(KL.profiles.nameOf(KL.profiles.current() || who))}“` : 'dein Profil'}. Laden ersetzt dessen Fortschritt.</p><p id="s-msg" class="err"></p><p class="soft" style="font-size:13px;margin-top:12px">Klavierklang: Salamander Grand Piano von Alexander Holm, CC BY 3.0. Notensatz: VexFlow. Schrift: Instrument Sans.</p>`;
     const on = (id, ev, f) => $(id).addEventListener(ev, f);
     on('#s-in', 'change', e => { s.input = MI.choice = e.target.value; save(); MI.rewire(); });
     on('#s-snd', 'change', e => { s.soundBy[deviceKey()] = e.target.checked; applySound(); save(); });
@@ -132,10 +132,11 @@
   };
   const home = () => {
     const L = lesson(), done = L.i >= L.blocks.length, begun = L.i > 0 || L.blocks[0].sec > 0;
-    main.innerHTML = `<div class="today"><div class="wrap"><div class="top"><div><h1>${done ? 'Geschafft für heute' : `Deine Lektion, ${L.minutes} Minuten`}</h1><p class="soft" id="midihint" style="margin-top:8px;max-width:66ch">${hint()}</p></div>
-      <div class="row"><select id="mins" aria-label="Dauer der Lektion">${Object.keys(PLAN).map(m => `<option value="${m}" ${+m === S.minutes ? 'selected' : ''}>${m} Minuten</option>`).join('')}</select><button class="main" id="go">${done ? 'Neue Lektion' : begun ? 'Weiter üben' : 'Lektion starten'}</button></div></div>
-      <div class="tiles">${L.blocks.map((b, i) => { const it = getItem(b.id); return `<article class="tile ${i < L.i ? 'done' : ''}" style="--m:${b.min}"><b>${b.min} <small>min</small></b><span class="soft" style="color:#555">${CAT[b.cat]}</span><h2>${esc(it.title)}</h2>${it.sub ? `<span>${esc(it.sub)}</span>` : ''}<div class="foot">${dots(b.id)}<p style="font-size:14px;margin-bottom:8px">${stageName(b.id)}</p><div class="row">${i < L.i ? 'Erledigt' : `<button data-go="${i}">Hier starten</button>${b.cat !== 'read' ? `<button data-swap="${i}">Tauschen</button>` : ''}`}</div></div></article>`; }).join('')}</div></div></div>`;
-    $('#mins').onchange = e => { S.minutes = +e.target.value; save(); home(); };
+    main.innerHTML = `<div class="wrap today"><div class="top"><div><h1>${done ? 'Geschafft für heute' : 'Deine Lektion'}</h1><p class="soft" id="midihint" style="margin-top:8px;max-width:52ch">${hint()}</p></div>
+      <div class="row"><span class="seg" role="group" aria-label="Dauer der Lektion">${Object.keys(PLAN).map(m => `<button data-min="${m}" class="${+m === S.minutes ? 'on' : ''}" aria-pressed="${+m === S.minutes}">${m} min</button>`).join('')}</span><button class="main ic i-play" id="go">${done ? 'Neue Lektion' : begun ? 'Weiter üben' : 'Lektion starten'}</button></div></div>
+      <div class="time" aria-hidden="true">${L.blocks.map((b, i) => `<i class="${i < L.i ? 'done' : i === L.i ? 'now' : ''}" style="--m:${b.min}"></i>`).join('')}</div>
+      <div class="blocks">${L.blocks.map((b, i) => { const it = getItem(b.id), past = i < L.i; return `<article class="block ${past ? 'done' : i === L.i ? 'now' : ''}">${past ? '<div class="min ic i-done" role="img" aria-label="Erledigt"></div>' : `<div class="min">${b.min}<small>min</small></div>`}<div><span class="soft">${CAT[b.cat]}</span><h2>${esc(it.title)}${it.sub ? `<span>, ${esc(it.sub)}</span>` : ''}</h2></div><div class="stage"><span class="soft">${stageName(b.id)}</span>${dots(b.id)}</div>${past ? '' : `${b.cat !== 'read' ? `<button class="sq ic i-swap" data-swap="${i}" title="Tauschen">${esc(it.title)} tauschen</button>` : ''}<button class="sq ic i-play" data-go="${i}" title="Hier starten">${esc(it.title)} starten</button>`}</article>`; }).join('')}</div></div>`;
+    $$('[data-min]').forEach(b => b.onclick = () => { S.minutes = +b.dataset.min; save(); home(); });
     $('#go').onclick = () => { if (done) { S.lesson = null; save(); return home(); } startBlock(L.i); };
     $$('[data-go]').forEach(b => b.onclick = () => startBlock(+b.dataset.go));
     $$('[data-swap]').forEach(b => b.onclick = () => swap(+b.dataset.swap));
@@ -146,7 +147,7 @@
   const listOf = xs => `<div class="list">${xs.map(i => `<div class="item"><div><strong>${esc(i.title)}</strong>${i.sub ? ` <span>${esc(i.sub)}</span>` : ''}<br><span class="soft">Stufe ${Math.min(5, i.level)}${i.by ? ', ' + esc(i.by) : ''}</span></div>${dots(i.id)}<div class="row"><button data-open="${esc(i.id)}">Üben</button>${i.def ? `<button data-edit="${esc(i.id)}">Bearbeiten</button><button data-del="${esc(i.id)}">Löschen</button>` : ''}</div></div>`).join('')}</div>`;
   const bindList = () => $$('[data-open]').forEach(b => b.onclick = () => practice(getItem(b.dataset.open), {}));
   const library = () => {
-    main.innerHTML = `<div class="wrap"><h1>Alle Stücke</h1><p class="soft" style="margin:8px 0 26px">Grüne Felder zeigen geschaffte Stufen: rechts, links, beide, dann 60, 80 und 100 % Tempo.</p><h2>Lernweg: Songs von einfach bis anspruchsvoll</h2>${listOf(KL.PATH.map(getItem))}${S.own.length ? `<h2>Eigene Songs</h2>${listOf(own()).replace(/<button data-(edit|del)[^>]*>[^<]*<\/button>/g, '')}` : ''}${['song', 'acc', 'coord', 'warmup'].map(c => `<h2>${{ song: 'Weitere Songs', acc: 'Begleitmuster', coord: 'Beidhändig spielen', warmup: 'Warmups' }[c]}</h2>${listOf(items.filter(i => i.cat === c && !i.path).sort((a, b) => c === 'song' ? 0 : a.level - b.level))}`).join('')}<h2>Blattspiel</h2>${listOf([getItem('blatt')])}</div>`;
+    main.innerHTML = `<div class="wrap"><h1>Alle Stücke</h1><p class="soft" style="margin:8px 0 26px">Blaue Felder zeigen geschaffte Stufen: rechts, links, beide, dann 60, 80 und 100 % Tempo.</p><h2>Lernweg: Songs von einfach bis anspruchsvoll</h2>${listOf(KL.PATH.map(getItem))}${S.own.length ? `<h2>Eigene Songs</h2>${listOf(own()).replace(/<button data-(edit|del)[^>]*>[^<]*<\/button>/g, '')}` : ''}${['song', 'acc', 'coord', 'warmup'].map(c => `<h2>${{ song: 'Weitere Songs', acc: 'Begleitmuster', coord: 'Beidhändig spielen', warmup: 'Warmups' }[c]}</h2>${listOf(items.filter(i => i.cat === c && !i.path).sort((a, b) => c === 'song' ? 0 : a.level - b.level))}`).join('')}<h2>Blattspiel</h2>${listOf([getItem('blatt')])}</div>`;
     bindList();
   };
 
@@ -237,7 +238,7 @@
     const wk = Object.entries(S.log).filter(([d]) => d >= day(mon)), min = Math.round(wk.reduce((a, x) => a + x[1], 0) / 60), top = Math.max(30 * 60, ...days.map(d => S.log[day(d)] || 0));
     const list = [...items, ...own()].filter(i => S.prog[i.id]?.last).sort((a, b) => S.prog[b.id].last - S.prog[a.id].last);
     main.innerHTML = `<div class="wrap"><h1>Fortschritt</h1><div class="stats"><div><b>${min} min</b>diese Woche, Ziel 90</div><div><b>${wk.filter(x => x[1] >= 300).length} von 3</b>Übungstage diese Woche</div><div><b>${list.filter(i => stageOf(i.id) >= 6).length}</b>Stücke ganz geschafft</div></div>
-      <h2>Minuten pro Tag, letzte zwei Wochen</h2><div class="week">${days.map(d => { const s = S.log[day(d)] || 0; return `<div>${s >= 30 ? Math.max(1, Math.round(s / 60)) : ''}<i style="height:${s / top * 100}px"></i>${d.getDate()}.</div>`; }).join('')}</div>
+      <h2>Minuten pro Tag, letzte zwei Wochen</h2><div class="week">${days.map(d => { const s = S.log[day(d)] || 0; return `<div>${s >= 30 ? Math.max(1, Math.round(s / 60)) : ''}<i class="${s ? '' : 'nil'}" style="height:${s / top * 100}px"></i>${d.getDate()}.</div>`; }).join('')}</div>
       <h2>Zuletzt geübt</h2>${list.length ? listOf(list).replace(/<button data-(edit|del)[^>]*>[^<]*<\/button>/g, '') : '<p class="soft" style="margin-top:8px">Noch nichts. Starte unter „Heute“ deine erste Lektion.</p>'}</div>`;
     bindList();
   };
@@ -272,7 +273,7 @@
     const L = inLesson ? lesson() : null, block = L?.blocks[L.i];
 
     const chrome = () => {
-      el.innerHTML = `<div class="bar"><button id="back">Zurück</button><div class="grow"><h2>${esc(piece.title)}${piece.sub ? `, ${esc(piece.sub)}` : ''}</h2><span id="msg" aria-live="polite"></span><span id="hint" class="soft" style="font-size:15px">${esc(piece.hint || '')}</span></div><button id="more" aria-expanded="false" aria-controls="opts">Optionen</button><button id="demo">Vorspielen</button><button id="run" class="main"></button>${L ? `<span id="clock" class="soft"></span><button id="next">${L.i + 1 < L.blocks.length ? 'Nächster Baustein' : 'Lektion beenden'}</button>` : ''}</div>
+      el.innerHTML = `<div class="bar"><button id="back" class="sq ic i-back" title="Zurück">Zurück</button><div class="grow"><h2>${esc(piece.title)}${piece.sub ? `<span>, ${esc(piece.sub)}</span>` : ''}</h2>${L ? '<span id="clock" class="soft"></span>' : ''}<span id="msg" aria-live="polite"></span><span id="hint" class="soft">${esc(piece.hint || '')}</span></div><button id="more" aria-expanded="false" aria-controls="opts">Optionen</button><button id="demo" class="ic i-ear">Vorspielen</button><button id="run" class="main ic"></button>${L ? `<button id="next">${L.i + 1 < L.blocks.length ? 'Nächster Baustein' : 'Lektion beenden'}</button>` : ''}</div>
         <div class="bar opts" id="opts"><span class="seg" role="group" aria-label="Hände">${[['r', 'Rechts'], ['l', 'Links'], ['rl', 'Beide']].map(([k, t]) => `<button data-h="${k}" class="${c.hands === k ? 'on' : ''}" aria-pressed="${c.hands === k}">${t}</button>`).join('')}</span>
         <span class="seg" role="group" aria-label="Modus">${[['wait', 'App wartet'], ['play', 'Durchspielen']].map(([k, t]) => `<button data-mode="${k}" class="${c.mode === k ? 'on' : ''}" aria-pressed="${c.mode === k}">${t}</button>`).join('')}</span>
         <label>Tempo <select id="spd">${[...new Set([.4, .5, .6, .7, .8, .9, 1, 1.1, 1.2, c.speed])].sort().map(s => `<option value="${s}" ${s === c.speed ? 'selected' : ''}>${Math.round(piece.tempo * s / KL.pulse(piece.bars[0]))} (${Math.round(s * 100)} %)</option>`).join('')}</select></label>
@@ -297,7 +298,7 @@
       $('#demo').onclick = () => demo ? (stop(), begin()) : playDemo(); $('#run').onclick = () => P.toggle(); clock();
     };
     const msg = t => { const m = $('#msg'); if (m) m.textContent = t; };
-    const runBtn = () => { const b = $('#run'); if (!b) return; b.textContent = c.mode === 'wait' ? 'Von vorn' : run && !demo ? 'Stopp' : touch ? 'Start' : 'Start (Leertaste)'; $('#demo').textContent = demo ? 'Stopp' : 'Vorspielen'; };
+    const runBtn = () => { const b = $('#run'); if (!b) return; b.textContent = c.mode === 'wait' ? 'Von vorn' : run && !demo ? 'Stopp' : touch ? 'Start' : 'Start (Leertaste)'; b.className = `main ic i-${c.mode === 'wait' ? 'again' : run && !demo ? 'stop' : 'play'}`; const d = $('#demo'); d.textContent = demo ? 'Stopp' : 'Vorspielen'; d.className = `ic i-${demo ? 'stop' : 'ear'}`; };
     const clock = () => { const k = $('#clock'); if (k && block) k.textContent = `${CAT[block.cat]}: ${Math.floor(block.sec / 60)}:${String(Math.floor(block.sec % 60)).padStart(2, '0')} von ${block.min} min`; };
     const draw = async () => {
       await KL.score.ready; if (dead) return;
