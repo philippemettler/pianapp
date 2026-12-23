@@ -1583,22 +1583,25 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
     render(box, piece, { from = 0, to = piece.bars.length - 1, hands = 'rl', fingers = true } = {}) {
       box.replaceChildren();
       const st = KL.starts(piece), sigOf = i => piece.bars[i].sig || piece.ts + '/4', newSig = i => i > from && sigOf(i) !== sigOf(i - 1);
-      const W = Math.max(330, box.clientWidth), H = 240, HEAD = 74 + Math.abs(keySize(piece.key)) * 11, first = 26;
-      const need = b => 44 + 34 * Math.max(3, ...['r', 'l', 'r2', 'l2'].map(h => b[h] ? b[h].length + b[h].filter(e => e.n.some(n => n.length > 2)).length * .4 : 0)) + (b.r2 || b.l2 ? 24 : 0);
+      const W = Math.max(330, box.clientWidth), H = 240, idx = Array.from({ length: to - from + 1 }, (_, j) => from + j), len = i => st[i + 1] - st[i];
+      // Zeit und Weg sind im ganzen System proportional: Jeder Schlag ist gleich breit, der Positionsstrich läuft gleichmässig durch.
+      const built = new Map(idx.map(i => [i, build(piece.bars[i], piece, st[i], sigOf(i))])), LEFT = 20;
+      const first = Math.max(...idx.map(i => built.get(i).left)); // Platz für Vorzeichen vor der Eins
+      const lead = first + 17 + (idx.some(newSig) ? 24 : 0);      // Taktstrich bis Kopfmitte der Eins
+      const probe = new Stave(0, 0, 400).addClef('treble').addKeySignature(piece.key).addTimeSignature(sigOf(from));
+      const x0 = LEFT + probe.getNoteStartX() + first + 14, free = W - Math.max(12, lead - 6) - x0 + lead; // Eins des ersten Takts, Platz bis zum letzten Taktstrich
+      const perBeat = Math.max(...idx.map(i => Math.max(146 / Math.max(3, len(i)), built.get(i).perBeat(lead))));
       const systems = []; let cur = null, w = 0;
-      for (let i = from; i <= to; i++) { const n = need(piece.bars[i]); if (!cur || w + n > W - 24) { systems.push(cur = []); w = HEAD + (i === from ? first : 0); } cur.push(i); w += n; }
-      // Einzelner Takt am Ende: vom vorherigen System ausgleichen
-      if (systems.length > 1 && systems.at(-1).length === 1 && systems.at(-2).length > 2) systems.at(-1).unshift(systems.at(-2).pop());
+      for (const i of idx) { const n = len(i) * perBeat; if (!cur || w + n > free) { systems.push(cur = []); w = 0; } cur.push(i); w += n; }
       const r = new Renderer(box, Renderer.Backends.SVG); r.resize(W, systems.length * H + 10);
       const ctx = r.getContext(), svg = box.querySelector('svg'), els = new Map(), lines = [], ties = [], open = new Map();
       const text = (s, x, y, cls) => { const t = document.createElementNS('http://www.w3.org/2000/svg', 'text'); t.textContent = s; t.setAttribute('x', x); t.setAttribute('y', y); t.setAttribute('class', cls); svg.append(t); return t; };
       systems.forEach((bars, si) => {
-        const y = si * H, head = HEAD + (si ? 0 : first), total = bars.reduce((a, i) => a + need(piece.bars[i]), 0), free = W - 24 - head;
-        // Letztes, kurzes System nicht übermässig dehnen
-        const scale = Math.min(free / total, si && si === systems.length - 1 ? 1.7 : 9);
-        let x = 20; const pts = [];
+        const y = si * H, t0 = st[bars[0]], beats = st[bars.at(-1) + 1] - t0;
+        const tail = free / beats < perBeat - .01 ? 4 : lead, fit = (free - lead + tail) / beats; // dichter Takt auf schmalem Bildschirm: Schlussstrich weiter nach rechts
+        const k = si && si === systems.length - 1 ? Math.min(fit, lines.at(-1).k) : fit, xAt = t => x0 + (t - t0) * k; // letztes, kurzes System nicht dehnen
         bars.forEach((i, bi) => {
-          const bar = piece.bars[i], bw = need(bar) * scale + (bi ? 0 : head);
+          const bar = piece.bars[i], x = bi ? xAt(st[i]) - lead : LEFT, bw = xAt(st[i + 1]) - (bi === bars.length - 1 ? tail : lead) - x;
           const top = new Stave(x, y + 32, bw), low = new Stave(x, y + 124, bw);
           if (!bi) { top.addClef('treble').addKeySignature(piece.key); low.addClef('bass').addKeySignature(piece.key); }
           if ((!bi && !si) || newSig(i)) { top.addTimeSignature(sigOf(i)); low.addTimeSignature(sigOf(i)); }
@@ -1607,34 +1610,16 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
           top.setContext(ctx).draw(); low.setContext(ctx).draw();
           if (!bi) for (const t of ['brace', 'singleLeft']) new StaveConnector(top, low).setType(t).setContext(ctx).draw();
           new StaveConnector(top, low).setType(i === piece.bars.length - 1 ? 'boldDoubleRight' : 'singleRight').setContext(ctx).draw();
-          const beats = st[i + 1] - st[i];
-          const mk = (evs, clef, stem) => evs.map(e => {
-            const d = KL.DUR[e.d], dot = e.w ? e.w.endsWith('d') : d.endsWith('.'), base = e.w ? e.w.replace('d', '') : d[0] === 'e' ? '8' : d[0] === 's' ? '16' : d[0];
-            if (e.hide) return new GhostNote({ duration: base + (dot ? 'd' : ''), dots: dot ? 1 : 0 });
-            const whole = !e.n.length && (e.full || e.d === piece.ts); // Ganztaktpause
-            const n = new StaveNote({ clef, keys: e.n.length ? e.n.map(k => k.slice(0, -1) + '/' + k.at(-1)) : [clef === 'treble' ? 'b/4' : 'd/3'], duration: (whole ? 'w' : base) + (dot && !whole ? 'd' : '') + (e.n.length ? '' : 'r'), ...(stem && e.n.length ? { stemDirection: stem } : { autoStem: true }) });
-            if (dot && !whole) Dot.buildAndAttach([n], { all: true });
-            return n;
-          });
-          const parts = ['r', 'l', 'r2', 'l2'].filter(v => bar[v]).map(v => { const stem = bar[v[0] + '2'] ? (v[1] ? -1 : 1) : 0; return { v, h: v[0], stem, ns: mk(bar[v], v[0] === 'r' ? 'treble' : 'bass', stem) }; });
-          const groups = [KL.pulse({ sig: sigOf(i) }) === 1.5 ? new Fraction(3, 8) : new Fraction(1, 4)], tuplets = [];
-          for (const p of parts) for (let a = 0; a < p.ns.length; a++) { const id = bar[p.v][a].tup; if (!id) continue; let b = a; while (bar[p.v][b + 1]?.tup === id) b++; tuplets.push([p, p.ns.slice(a, b + 1)]); a = b; }
-          const tups = tuplets.map(([p, ns]) => [p.h, new Tuplet(ns, { numNotes: 3, notesOccupied: 2, location: p.stem < 0 ? -1 : 1 })]);
-          for (const p of parts) p.voice = new Voice({ numBeats: 4, beatValue: 4 }).setMode(Voice.Mode.SOFT).addTickables(p.ns);
-          const vr = parts.filter(p => p.h === 'r').map(p => p.voice), vl = parts.filter(p => p.h === 'l').map(p => p.voice);
-          Accidental.applyAccidentals(vr, piece.key); Accidental.applyAccidentals(vl, piece.key);
-          const beams = parts.flatMap(p => Beam.generateBeams(p.ns, { groups, ...(p.stem ? { stemDirection: p.stem } : {}) }).map(b => [p.h, b]));
-          new Formatter().joinVoices(vr).joinVoices(vl).format([...vr, ...vl], x + bw - sx - 14);
+          const { parts, tups, beams } = built.get(i);
+          for (const p of parts) p.ns.forEach((n, j) => { n.setStave(p.h === 'r' ? top : low); const c = n.getTickContext(); c.setX(xAt(p.ts[j]) - 6 - (n.getAbsoluteX() - c.getX())); });
           parts.forEach(p => p.voice.draw(ctx, p.h === 'r' ? top : low)); tups.forEach(([h, t]) => { t.setContext(ctx).draw(); if (!hands.includes(h)) t.getSVGElement?.()?.classList.add('dim'); }); beams.forEach(([h, b]) => { b.setContext(ctx).draw(); if (!hands.includes(h)) b.getSVGElement()?.classList.add('dim'); });
-          const beatX = [];
           parts.forEach(({ v, h, ns }) => {
             let t = st[i], prev = '';
             ns.forEach((n, idx) => {
-              const e = bar[v][idx]; if (e.hide) { t += e.d; return; } const el = n.getSVGElement(), nx = n.getAbsoluteX() + 6;
+              const e = bar[v][idx]; if (e.hide) { t += e.d; return; } const el = n.getSVGElement(), nx = xAt(t);
               e.n.forEach((name, k) => { const key = h + KL.midi(name), o = open.get(key); if (e.tie?.[k] && o) ties.push({ h, a: o, b: { n, k, si } }); open.set(key, { n, k, si }); });
               if (e.n.length) els.set(v + i + ':' + idx, el);
               if (!hands.includes(h)) el?.classList.add('dim');
-              beatX.push([t, nx]);
               if (fingers && e.f && hands.includes(h) && prev !== e.n.join()) {
                 const bb = n.getBoundingBox(), up = bar[h + '2'] ? v === h : h === 'r';
                 text(e.f.join(' '), nx, up ? Math.min(bb.getY(), y + 70) - 5 : Math.max(bb.getY() + bb.getH(), y + 206) + 13, 'finger').setAttribute('text-anchor', 'middle');
@@ -1642,14 +1627,10 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
               prev = e.n.join(); t += e.d;
             });
           });
-          const at = b => { const c = beatX.filter(p => p[0] <= b + 1e-6).sort((a, z) => z[0] - a[0])[0]; return c ? c[1] : sx; };
-          (bar.chords || []).forEach(([b, s]) => text(s, at(st[i] + b) - 6, y + 18, 'chord'));
+          (bar.chords || []).forEach(([b, s]) => text(s, xAt(st[i] + b) - 6, y + 18, 'chord'));
           text(i + 1, x + 2, y + 18, 'barno').setAttribute('opacity', bar.chords?.length && bi ? 0 : 1);
-          pts.push(...beatX, [st[i + 1] - 0.001, x + bw - 4]);
-          x += bw;
         });
-        pts.sort((a, b) => a[0] - b[0]);
-        lines.push({ t0: st[bars[0]], t1: st[bars.at(-1) + 1], y, h: H, pts });
+        lines.push({ t0, t1: st[bars.at(-1) + 1], y, h: H, k });
       });
       // Haltebögen; über einen Zeilenwechsel in zwei Teilen
       for (const { h, a, b } of ties) for (const x of a.si === b.si ? [{ firstNote: a.n, lastNote: b.n, firstIndexes: [a.k], lastIndexes: [b.k] }] : [{ firstNote: a.n, firstIndexes: [a.k], lastIndexes: [a.k] }, { lastNote: b.n, firstIndexes: [b.k], lastIndexes: [b.k] }]) {
@@ -1660,14 +1641,41 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
         clear: () => els.forEach(e => e.classList.remove('now', 'ok', 'bad')),
         pos: t => {
           const s = lines.find(l => t >= l.t0 && t < l.t1) || (t < lines[0].t0 ? lines[0] : lines.at(-1));
-          let a = s.pts[0], b = a; for (const p of s.pts) { if (p[0] <= t) a = p; else { b = p; break; } b = p; }
-          const f = b[0] > a[0] ? Math.min(1, Math.max(0, (t - a[0]) / (b[0] - a[0]))) : 0;
-          return { x: a[1] + (b[1] - a[1]) * f, y: s.y, h: s.h };
+          return { x: x0 + (Math.max(t, s.t0) - s.t0) * s.k, y: s.y, h: s.h };
         }
       };
     }
   };
-  function keySize(k) { return { C: 0, G: 1, D: 2, A: 3, E: 4, B: 5, 'F#': 6, 'C#': 7, F: 1, Bb: 2, Eb: 3, Ab: 4, Db: 5, Gb: 6, Cb: 7 }[k]; }
+  // Setzt einen Takt ohne Lage auf dem Blatt und misst, wie viel Platz seine Noten brauchen
+  function build(bar, piece, t0, sig) {
+    const mk = (evs, clef, stem) => evs.map(e => {
+      const d = KL.DUR[e.d], dot = e.w ? e.w.endsWith('d') : d.endsWith('.'), base = e.w ? e.w.replace('d', '') : d[0] === 'e' ? '8' : d[0] === 's' ? '16' : d[0];
+      if (e.hide) return new GhostNote({ duration: base + (dot ? 'd' : ''), dots: dot ? 1 : 0 });
+      const whole = !e.n.length && (e.full || e.d === piece.ts); // Ganztaktpause
+      const n = new StaveNote({ clef, keys: e.n.length ? e.n.map(k => k.slice(0, -1) + '/' + k.at(-1)) : [clef === 'treble' ? 'b/4' : 'd/3'], duration: (whole ? 'w' : base) + (dot && !whole ? 'd' : '') + (e.n.length ? '' : 'r'), ...(stem && e.n.length ? { stemDirection: stem } : { autoStem: true }) });
+      if (dot && !whole) Dot.buildAndAttach([n], { all: true });
+      return n;
+    });
+    const parts = ['r', 'l', 'r2', 'l2'].filter(v => bar[v]).map(v => { const stem = bar[v[0] + '2'] ? (v[1] ? -1 : 1) : 0; let t = t0; return { v, h: v[0], stem, ts: bar[v].map(e => (t += e.d) - e.d), ns: mk(bar[v], v[0] === 'r' ? 'treble' : 'bass', stem) }; });
+    const groups = [KL.pulse({ sig }) === 1.5 ? new Fraction(3, 8) : new Fraction(1, 4)], tuplets = [];
+    for (const p of parts) for (let a = 0; a < p.ns.length; a++) { const id = bar[p.v][a].tup; if (!id) continue; let b = a; while (bar[p.v][b + 1]?.tup === id) b++; tuplets.push([p, p.ns.slice(a, b + 1)]); a = b; }
+    const tups = tuplets.map(([p, ns]) => [p.h, new Tuplet(ns, { numNotes: 3, notesOccupied: 2, location: p.stem < 0 ? -1 : 1 })]);
+    for (const p of parts) p.voice = new Voice({ numBeats: 4, beatValue: 4 }).setMode(Voice.Mode.SOFT).addTickables(p.ns);
+    const vr = parts.filter(p => p.h === 'r').map(p => p.voice), vl = parts.filter(p => p.h === 'l').map(p => p.voice);
+    Accidental.applyAccidentals(vr, piece.key); Accidental.applyAccidentals(vl, piece.key);
+    const beams = parts.flatMap(p => Beam.generateBeams(p.ns, { groups, ...(p.stem ? { stemDirection: p.stem } : {}) }).map(b => [p.h, b]));
+    new Formatter().joinVoices(vr).joinVoices(vl).format([...vr, ...vl], 0);
+    // Je Notensystem: Einsatzzeit -> Platz links (Vorzeichen) und rechts (Kopf, Punkte)
+    const rows = ['r', 'l'].map(h => {
+      const m = new Map();
+      for (const p of parts) if (p.h === h) p.ns.forEach((n, j) => { if (bar[p.v][j].hide) return; const g = n.getMetrics(), t = +(p.ts[j] - t0).toFixed(4), o = m.get(t) || { t, l: 0, r: 0 }; o.l = Math.max(o.l, g.modLeftPx + g.leftDisplacedHeadPx); o.r = Math.max(o.r, g.notePx + g.rightDisplacedHeadPx + g.modRightPx); m.set(t, o); });
+      return [...m.values()].sort((a, b) => a.t - b.t);
+    });
+    rows.push((bar.chords || []).map(([t, s]) => ({ t, l: 0, r: s.length * 10 })));
+    const end = parts.length ? Math.max(...parts.map(p => bar[p.v].reduce((a, e) => a + e.d, 0))) : 4;
+    return { parts, tups, beams, left: Math.max(0, ...rows.map(r => r[0]?.t === 0 ? r[0].l : 0)),
+      perBeat: lead => Math.max(0, ...rows.flatMap(r => r.map((o, j) => { const n = r[j + 1]; return n ? (o.r + 3 + n.l) / (n.t - o.t) : end > o.t ? (o.r - 3 + lead) / (end - o.t) : 0; }))) };
+  }
 })();
 
 // Profile auf dem Gerät: jede Person hat einen eigenen Speicherplatz, ohne Konto und Passwort.
@@ -2078,22 +2086,25 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       const tick = () => { if (dead || roll.me !== me) return; const s = audio.heard() - t0, b = s / sp; onTick(b, s); if (b > end + .5) { clearInterval(timer); cancelAnimationFrame(raf); onEnd(); } };
       return perf => audio.heard(perf) - t0;
     };
-    const cursorFrame = f => { const loop = () => { raf = requestAnimationFrame(loop); f(); }; cancelAnimationFrame(raf); raf = requestAnimationFrame(loop); };
+    // Strich bei jedem Bild neu setzen. Die Bilduhr führt, die Audiouhr zieht sie sanft nach: Deren Angaben springen je nach Gerät um einige ms.
+    const cursorFrame = song => { const sp = spb(), b0 = ST[c.from], b1 = ST[c.to + 1] - .001; let off = null;
+      const loop = at => { raf = requestAnimationFrame(loop); const o = song(at) - at / 1000; off = off === null || Math.abs(o - off) > .08 ? o : off + (o - off) * .05; follow(Math.max(b0, Math.min((at / 1000 + off) / sp, b1))); };
+      cancelAnimationFrame(raf); raf = requestAnimationFrame(loop); };
     const startPlay = async () => {
       stop(); el.classList.remove('open'); view.clear(); follow.y = null; const g = new Play(notes, spb()); run = g; runBtn(); msg('');
       const back = piece.back ? S.set.melody ? piece.back.filter(x => x.bar >= c.from && x.bar <= c.to) : [] : piece.backing && S.set.melody ? flatten({ ...piece, bars: piece.backing.map(r => ({ r, l: [] })) }).filter(x => x.bar >= c.from && x.bar <= c.to).map(x => ({ ...x, v: 80 })) : [];
-      const b0 = ST[c.from], pu = KL.pulse(piece.bars[c.from]); let now = b0 - piece.ts, shown = -1;
+      const b0 = ST[c.from], pu = KL.pulse(piece.bars[c.from]); let shown = -1;
       const toSong = await roll({ countIn: piece.ts, sounding: back, click: () => S.set.metro, piano: R.on && !!R.grid(piece, c.from, c.to),
-        onTick: (b, s) => { now = b; const k = $('#count'); if (k) k.textContent = b < b0 - .02 && b > b0 - piece.ts - .2 ? Math.max(1, Math.floor((b - b0 + piece.ts) / pu + 1.02)) : '';
+        onTick: (b, s) => { const k = $('#count'); if (k) k.textContent = b < b0 - .02 && b > b0 - piece.ts - .2 ? Math.max(1, Math.floor((b - b0 + piece.ts) / pu + 1.02)) : '';
           g.missedUntil(s).forEach(x => cls(x, 'bad'));
           if (helpMode() === 'on') { const i = notes.findIndex(x => x.t >= b - .1); if (i >= 0 && notes[i].t !== shown) { shown = notes[i].t; resetKeys(); paint(notes.filter(x => x.t === shown)); } } },
         onEnd: () => finish(g.result()) });
-      g.time = toSong; if (run === g) cursorFrame(() => follow(Math.max(b0, Math.min(now, ST[c.to + 1] - .01))));
+      g.time = toSong; if (run === g) cursorFrame(toSong);
     };
     const playDemo = async () => {
-      stop(); view.clear(); follow.y = null; demo = true; runBtn(); msg('Hör zu und verfolge die Noten.'); run = {}; let now = ST[c.from]; const lit = new Set();
-      await roll({ countIn: 0, sounding: notes, click: () => false, onTick: b => { now = b; notes.forEach(x => { const on = b >= x.t && b < x.t + x.d * .92; if (on && !lit.has(x)) { lit.add(x); cls(x, 'now'); paint([x]); } if (!on && lit.has(x)) { lit.delete(x); view.el(x)?.classList.remove('now', 'hl'); if (![...lit].some(y => y.midi === x.midi)) paint([x], false); } }); }, onEnd: () => begin() });
-      if (demo) cursorFrame(() => follow(Math.max(ST[c.from], Math.min(now, ST[c.to + 1] - .01))));
+      stop(); view.clear(); follow.y = null; demo = true; runBtn(); msg('Hör zu und verfolge die Noten.'); const me = run = {}; const lit = new Set();
+      const toSong = await roll({ countIn: 0, sounding: notes, click: () => false, onTick: b => { notes.forEach(x => { const on = b >= x.t && b < x.t + x.d * .92; if (on && !lit.has(x)) { lit.add(x); cls(x, 'now'); paint([x]); } if (!on && lit.has(x)) { lit.delete(x); view.el(x)?.classList.remove('now', 'hl'); if (![...lit].some(y => y.midi === x.midi)) paint([x], false); } }); }, onEnd: () => begin() });
+      if (run === me && toSong) cursorFrame(toSong);
     };
 
     const finish = res => {

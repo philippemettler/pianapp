@@ -46,6 +46,12 @@ const shots = process.argv[2];
   await pg.click('#demo'); await pg.waitForTimeout(1200); await shot('9-vorspielen');
   // Alle Stücke müssen sich zeichnen lassen
   const bad = await pg.evaluate(async () => { const box = document.createElement('div'); box.style.width = '1200px'; document.body.append(box); const e = []; for (const p of [...KL.items, ...[1, 2, 3, 4].map(l => KL.sightread(l, 99 + l))]) { try { const v = KL.score.render(box, p); const miss = KL.flatten(p).filter(n => !v.el(n)).length; if (miss) e.push(p.id + ' ohne Element: ' + miss); } catch (x) { e.push(p.id + ': ' + x.message); } } box.remove(); return e; }); A.deepEqual(bad, []);
+  // Positionsstrich: in jeder Zeile gleich schnell, Takte gleicher Länge gleich breit, Strich trifft die Köpfe
+  const uneven = await pg.evaluate(() => { const e = []; for (const width of [1240, 400]) { const box = document.createElement('div'); box.style.width = width + 'px'; document.body.append(box);
+    for (const p of KL.items) { const v = KL.score.render(box, p), st = KL.starts(p), per = []; for (let t = 0; t < st.at(-1) - .06; t += .05) { const a = v.pos(t), b = v.pos(t + .05); if (a.y === b.y) per.push((b.x - a.x) / .05); }
+      if (Math.max(...per) - Math.min(...per) > .01) e.push(`${p.id} ${width}: ${Math.min(...per)} bis ${Math.max(...per)}`);
+      for (const n of KL.flatten(p)) { const x = v.pos(n.t).x, d = Math.min(...[...v.el(n).querySelectorAll('.vf-notehead')].map(h => { const b = h.getBBox(); return Math.abs(b.x + b.width / 2 - x); })); if (d > 8) { e.push(`${p.id} ${width}: Kopf ${d.toFixed(1)} neben dem Strich`); break; } } }
+    box.remove(); } return e; }); A.deepEqual(uneven, []);
   for (const id of ['grace-begl', 'stille-akk', 'k-alberti', 'w-hanon1', 'b-synk-g', 'bach-original', 'gymno', 'kanon-2']) { await pg.goto('about:blank'); await pg.goto('file://' + path.resolve(__dirname, '../dist/klavierstunde.html#stuecke')); await pg.click(`[data-open="${id}"]`); await pg.waitForSelector('#score svg'); await pg.click('[data-h="rl"]'); await pg.waitForTimeout(400); await shot('s-' + id); }
   await pg.click('#nav a[href="#fortschritt"]'); await shot('a-fortschritt');
   // Lektion läuft bis zum Ende durch
