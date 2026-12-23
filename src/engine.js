@@ -3,11 +3,21 @@
   const { midi } = KL;
 
   // Stück -> flache Notenliste mit Schlagposition, je Hand
+  // Ein Takt kann in ts (Schläge) und sig (Taktart) vom Stück abweichen; r2 und l2 sind zweite Stimmen einer Hand.
+  // e.tie[k]: Ton k ist vom vorherigen übergebunden und wird nicht neu angeschlagen.
+  const starts = piece => { const s = [0]; for (const b of piece.bars) s.push(s.at(-1) + (b.ts ?? piece.ts)); return s; };
+  const pulse = bar => { const [n, d] = (bar.sig || '4/4').split('/').map(Number); return d < 8 ? 1 : d === 8 && n % 3 === 0 && n > 3 ? 1.5 : 4 / d; };
   const flatten = piece => {
-    const notes = [];
-    piece.bars.forEach((b, bar) => ['r', 'l'].forEach(hand => {
-      let t = bar * piece.ts;
-      b[hand].forEach((e, idx) => { e.n.forEach((n, k) => notes.push({ midi: midi(n), t, d: e.d, hand, bar, idx, k, finger: e.f?.[k] })); t += e.d; });
+    const notes = [], st = starts(piece), last = new Map(), round = x => Math.round(x * 1e4) / 1e4;
+    piece.bars.forEach((b, bar) => ['r', 'l', 'r2', 'l2'].forEach(vo => {
+      let t = st[bar]; const hand = vo[0];
+      b[vo]?.forEach((e, idx) => {
+        e.n.forEach((n, k) => {
+          const m = midi(n), key = hand + m; if (e.tie?.[k] && last.has(key)) { last.get(key).d += e.d; return; }
+          const x = { midi: m, t: round(t), d: e.d, hand, vo, bar, idx, k, finger: e.f?.[k] }; notes.push(x); last.set(key, x);
+        });
+        t += e.d;
+      });
     }));
     return notes.sort((a, b) => a.t - b.t || a.midi - b.midi);
   };
@@ -89,6 +99,8 @@
     { name: 'Beide Hände', short: 'Beide', hands: 'rl', mode: 'wait', speed: 1 }, { name: 'Durchspielen, 60 % Tempo', short: '60 %', hands: 'rl', mode: 'play', speed: .6 },
     { name: 'Durchspielen, 80 % Tempo', short: '80 %', hands: 'rl', mode: 'play', speed: .8 }, { name: 'Durchspielen, volles Tempo', short: '100 %', hands: 'rl', mode: 'play', speed: 1 }];
   const PASS = 85;
+  // Spielt nur eine Hand, entfallen die Stufen der anderen und „Beide Hände“
+  const stageFor = (piece, s) => piece.only === 'r' && (s === 1 || s === 2) ? 3 : piece.only === 'l' && s === 0 ? 1 : piece.only === 'l' && s === 2 ? 3 : s;
 
   // ---------- Lektion ----------
   const PLAN = { 15: { warmup: 3, coord: 4, song: 8 }, 30: { warmup: 5, coord: 6, acc: 7, read: 3, song: 9 }, 45: { warmup: 6, coord: 9, acc: 10, read: 5, song: 15 } };
@@ -111,5 +123,5 @@
     return { cat, min, id: (cat === 'warmup' ? pickWarmup(pool, prog) : pickItem(pool, prog, now)).id };
   });
 
-  Object.assign(KL, { flatten, select, Wait, Play, weakSpot, STAGES, PASS, PLAN, pickItem, pickWarmup, makeLesson });
+  Object.assign(KL, { starts, pulse, flatten, select, Wait, Play, weakSpot, STAGES, stageFor, PASS, PLAN, pickItem, pickWarmup, makeLesson });
 })();
