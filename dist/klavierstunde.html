@@ -1001,7 +1001,7 @@ header{grid-row:1}main{grid-row:2}#kb{grid-row:3}
 
 // MIDI-Eingang mit Hotplug. Meldet Anschläge über KL.midiIn.onnote(note, velocity, zeit).
 (() => {
-  const M = KL.midiIn = { access: null, choice: 'auto', octave: 0, state: 'idle', names: [], error: '', onnote() {}, onpedal() {}, onstate() {} };
+  const M = KL.midiIn = { access: null, choice: 'auto', octave: 0, state: 'idle', names: [], error: '', sysex: false, sysexOk: false, out: null, onnote() {}, onpedal() {}, onstate() {} };
   const supported = 'requestMIDIAccess' in navigator;
   // Steuerports (DAW, Mackie, HUI) senden keine Klaviertöne
   const control = n => /daw|mackie|hui|\bctrl\b|\bext\b/i.test(n);
@@ -1009,6 +1009,7 @@ header{grid-row:1}main{grid-row:2}#kb{grid-row:3}
     const [st, a, b] = e.data, cmd = st & 0xf0;
     if (cmd === 0x90 || cmd === 0x80) { const n = a + 12 * M.octave; if (n >= 0 && n < 128) M.onnote(n, cmd === 0x90 ? b : 0, e.timeStamp || performance.now()); }
     else if (cmd === 0xb0 && a === 64) M.onpedal(b >= 64);
+    else if (st === 0xf0) KL.roland.receive(e.data);
   };
   const wire = async () => {
     const all = [...M.access.inputs.values()].filter(i => i.state !== 'disconnected' && !/midi through/i.test(i.name));
@@ -1016,14 +1017,19 @@ header{grid-row:1}main{grid-row:2}#kb{grid-row:3}
     M.all = all.map(i => i.name); M.error = ''; const ok = [];
     for (const i of all) if (!use.includes(i)) i.onmidimessage = null;
     for (const i of use) { try { await i.open?.(); i.onmidimessage = handle; ok.push(i.name); } catch { M.error = `„${i.name}“ ist belegt. Schliesse andere Musikprogramme wie Komplete Kontrol oder deine DAW und verbinde neu.`; } }
-    M.names = ok; M.state = ok.length ? 'on' : M.error ? 'busy' : 'none'; M.onstate();
+    const out = [...M.access.outputs?.values() ?? []].find(o => o.state !== 'disconnected' && M.isRoland(o.name)) || null, fresh = out !== M.out; M.out = out;
+    M.names = ok; M.state = ok.length ? 'on' : M.error ? 'busy' : 'none'; if (fresh) KL.roland.connect(); M.onstate();
   };
+  M.isRoland = n => /roland|fp-?\d/i.test(n);
+  // Steuerbefehle an das Klavier brauchen eine eigene Freigabe. Wird sie abgelehnt, läuft alles andere weiter.
+  const request = async () => { if (M.sysex) try { const a = await navigator.requestMIDIAccess({ sysex: true }); M.sysexOk = true; return a; } catch { /* abgelehnt */ } M.sysexOk = false; return navigator.requestMIDIAccess(); };
+  M.reconnect = () => { if (M.access) { M.access.onstatechange = null; for (const i of M.access.inputs.values()) i.onmidimessage = null; } M.access = M.out = null; return M.connect(); };
   M.rewire = () => M.access && wire();
   M.connect = async () => {
     if (!supported) { M.state = 'unsupported'; return M.onstate(); }
     try {
-      M.access ??= await navigator.requestMIDIAccess(); let t;
-      M.access.onstatechange = e => { if (e.port?.type === 'input') { clearTimeout(t); t = setTimeout(wire, 150); } };
+      M.access ??= await request(); let t;
+      M.access.onstatechange = e => { if (e.port) { clearTimeout(t); t = setTimeout(wire, 150); } };
       await wire();
     } catch (e) { M.access = null; M.state = e.name === 'InvalidStateError' || e.name === 'NotSupportedError' ? 'system' : 'denied'; M.onstate(); }
   };
@@ -1031,6 +1037,41 @@ header{grid-row:1}main{grid-row:2}#kb{grid-row:3}
     if (!supported) return M.connect();
     try { if ((await navigator.permissions.query({ name: 'midi' })).state === 'granted') await M.connect(); } catch { /* Browser kennt die Abfrage nicht: Knopf genügt */ }
   };
+})();
+
+// Metronom eines Roland FP-30X steuern: Tempo, Betonung, Ein und Aus.
+// Das FP-30X empfängt laut Roland keine MIDI Clock (MIDI Implementation 1.00). Es versteht aber die Steuerbefehle der
+// Roland-App (SysEx DT1). Roland dokumentiert sie nicht; Adressen nach github.com/aortegaCampanillas/RolandFP30xController.
+(() => {
+  const HEAD = [0x41, 0x10, 0, 0, 0, 0x28], sum = b => (128 - b.reduce((a, x) => a + x, 0) % 128) % 128;
+  const msg = (cmd, addr, data) => [0xf0, ...HEAD, cmd, ...addr, ...data, sum([...addr, ...data]), 0xf7];
+  const set = (addr, ...data) => msg(0x12, [1, 0, ...addr], data);
+  const hello = () => set([3, 6], 1); // ohne diese Anmeldung ignoriert das Klavier die übrigen Befehle
+  const tempo = bpm => set([3, 9], bpm >> 7, bpm & 127), sw = on => set([3, 0x1a], +on), beat = code => set([2, 0x1f], code);
+  const askTempo = () => msg(0x11, [1, 0, 1, 8], [0, 0, 0, 2]);
+  const readTempo = d => { const h = [0xf0, ...HEAD, 0x12, 1, 0, 1, 8]; return d.length === h.length + 4 && h.every((x, i) => d[i] === x) && sum([...d.slice(8, 14)]) === d[14] ? d[12] * 128 + d[13] : null; };
+
+  // Kann das Klavier den Takten von..bis folgen? code: 0 ohne Betonung, 1 bis 5 für 2 bis 6 Schläge. null: Taktwechsel, die App klickt selbst.
+  const grid = (piece, from, to) => {
+    const p = KL.pulse(piece.bars[from]), lens = [piece.ts, ...piece.bars.slice(from, to + 1).map(b => b.ts ?? piece.ts)].map(x => x / p);
+    if (piece.bars.slice(from, to + 1).some(b => KL.pulse(b) !== p) || lens.some(n => Math.abs(n - Math.round(n)) > 1e-6)) return null;
+    const n = Math.round(lens[0]); return { code: lens.every(x => Math.round(x) === n) && n >= 2 && n <= 6 ? n - 1 : 0 };
+  };
+
+  const GAP = 20; let next = 0, want = null, until = 0;
+  const R = KL.roland = { enabled: false, running: false, reply: null, onreply() {}, grid, bytes: { hello, tempo, sw, beat, askTempo, readTempo },
+    get on() { return R.enabled && KL.midiIn.sysexOk && !!KL.midiIn.out; },
+    connect() { if (!R.on) return; R.reply = null; next = 0; R.running = false; for (const ms of [0, 150, 450]) setTimeout(() => R.on && !R.running && (send(hello()), want && push()), ms); }, // über Bluetooth kann die erste Anmeldung verloren gehen
+    set(bpm, code) { want = [Math.min(500, Math.max(10, bpm)), code]; if (R.on) push(); },
+    prepare() { send(hello()); send(sw(false)); push(false); },
+    start(at) { R.running = true; until = at; send(sw(true), at); },
+    stop(at = performance.now()) { if (!R.running) return; R.running = false; send(sw(false), Math.max(at, until + GAP)); },
+    receive(d) { const t = readTempo(d); if (t !== null) { R.reply = t; R.onreply(); } }
+  };
+  // Zwischen zwei Befehlen etwas Abstand; Start und Stopp tragen ihren genauen Zeitpunkt
+  const send = (bytes, at) => { const now = performance.now(); if (at === undefined) { at = Math.max(now, next); next = at + GAP; } try { KL.midiIn.out?.send(bytes, at); } catch { /* gerade abgezogen */ } };
+  const push = (ask = true) => { send(tempo(want[0])); send(beat(want[1])); if (ask) send(askTempo()); };
+  globalThis.addEventListener?.('pagehide', () => R.stop());
 })();
 
 // Notenbild mit VexFlow. Liefert Zugriff auf Elemente und die x-Position jedes Schlags.
@@ -1189,7 +1230,7 @@ header{grid-row:1}main{grid-row:2}#kb{grid-row:3}
 })();
 
 (() => {
-  const { items, PATTERNS, STAGES, PASS, PLAN, flatten, select, starts, stageFor, Wait, Play, weakSpot, midiIn: MI, audio } = KL;
+  const { items, PATTERNS, STAGES, PASS, PLAN, flatten, select, starts, stageFor, Wait, Play, weakSpot, midiIn: MI, roland: R, audio } = KL;
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const main = $('#main');
@@ -1258,8 +1299,12 @@ header{grid-row:1}main{grid-row:2}#kb{grid-row:3}
   // ---------- Verbindung und Klang ----------
   const deviceKey = () => MI.names[0] || 'ohne';
   // Das Komplete Kontrol hat keinen eigenen Klang, das Roland schon
-  const soundOn = () => S.set.soundBy[deviceKey()] ?? !/roland|fp-?\d/i.test(deviceKey());
+  const soundOn = () => S.set.soundBy[deviceKey()] ?? !MI.isRoland(deviceKey());
   const applySound = () => { audio.sound = soundOn(); audio.setVolume(S.set.volume); };
+  MI.sysex = R.enabled = !!S.set.roland;
+  const lagKey = () => R.on ? 'lagR' : 'lag'; // der Klick aus dem Klavier hat einen anderen Versatz als der aus der App
+  const rolandState = () => !S.set.roland ? '' : MI.state !== 'on' ? 'Verbinde zuerst das Klavier.' : !MI.sysexOk ? 'Der Browser erlaubt die Steuerung des Klaviers nicht. Erlaube „MIDI-Geräte steuern“ über das Symbol links in der Adressleiste und lade die Seite neu.' : !MI.out ? 'Das Klavier nimmt gerade keine Befehle an. Schliesse die Roland-App und verbinde neu.' : R.reply ? `Verbunden. Das Klavier meldet Tempo ${R.reply}.` : 'Eingeschaltet. Öffne eine Übung, dann erscheint hier das Tempo, das dein Klavier meldet.';
+  R.onreply = () => { const m = $('#s-rolm'); if (m) m.textContent = rolandState(); };
   MI.choice = S.set.input; MI.octave = S.set.octave;
   MI.onstate = () => {
     const b = $('#piano'), t = { on: MI.names.join(', '), none: 'Kein Klavier gefunden', busy: 'Klavier belegt', denied: 'MIDI nicht erlaubt', system: 'MIDI nicht verfügbar', unsupported: 'Browser ohne MIDI', idle: 'Klavier verbinden' }[MI.state];
@@ -1284,7 +1329,8 @@ header{grid-row:1}main{grid-row:2}#kb{grid-row:3}
       <label class="check"><input type="checkbox" id="s-snd" ${soundOn() ? 'checked' : ''}> App spielt den Klavierklang für ${MI.names.length ? esc(MI.names[0]) : 'Maus und Tasten'}</label>
       <label>Lautstärke des Klavierklangs<input type="range" id="s-vol" min="0" max="1" step=".05" value="${s.volume}"></label>
       <label>Oktavlage des Keyboards<select id="s-oct">${[-2, -1, 0, 1, 2].map(o => `<option value="${o}" ${o === s.octave ? 'selected' : ''}>${o ? (o > 0 ? '+' : '−') + Math.abs(o) + (Math.abs(o) > 1 ? ' Oktaven' : ' Oktave') : 'Normal'}</option>`).join('')}</select><span class="soft">Ändere das, wenn deine tiefste Taste unten nicht ganz links aufleuchtet (49 Tasten).</span></label>
-      <label><span>Zeitversatz ausgleichen: <span id="s-lagv">${s.lag}</span> ms</span><input type="range" id="s-lag" min="-100" max="300" step="10" value="${s.lag}"><span class="soft">Stelle das höher, wenn die App dich beim Durchspielen als zu spät meldet, obwohl du genau im Klick spielst.</span></label>
+      ${s.roland || [...MI.all || [], MI.out?.name || ''].some(MI.isRoland) ? `<label class="check"><input type="checkbox" id="s-rol" ${s.roland ? 'checked' : ''}> Metronom des Roland nutzen: Die App stellt Tempo und Takt am Klavier ein und startet es beim Durchspielen</label><p class="soft" id="s-rolm" aria-live="polite">${rolandState()}</p>` : ''}
+      <label><span>Zeitversatz ausgleichen${R.on ? ' (Metronom des Klaviers)' : ''}: <span id="s-lagv">${s[lagKey()] || 0}</span> ms</span><input type="range" id="s-lag" min="-100" max="300" step="10" value="${s[lagKey()] || 0}"><span class="soft">Stelle das höher, wenn die App dich beim Durchspielen als zu spät meldet, obwohl du genau im Klick spielst.</span></label>
       <label class="check"><input type="checkbox" id="s-fin" ${s.fingers ? 'checked' : ''}> Fingersätze in den Noten zeigen</label></div>
       <div class="row"><button id="s-re">Neu verbinden</button><button id="s-exp">Fortschritt sichern</button><label class="btn row" style="cursor:pointer">Sicherung laden<input type="file" id="s-imp" accept=".json" hidden></label><button class="main" id="s-ok">Fertig</button></div>
       <p class="soft" style="font-size:14px;margin-top:10px">Sichern und Laden gelten für ${KL.profiles.list().length > 1 ? `das Profil „${esc(KL.profiles.nameOf(KL.profiles.current() || who))}“` : 'dein Profil'}. Laden ersetzt dessen Fortschritt.</p><p id="s-msg" class="err"></p><p class="soft" style="font-size:13px;margin-top:12px">Klavierklang: Salamander Grand Piano von Alexander Holm, CC BY 3.0. Notensatz: VexFlow.</p>`;
@@ -1293,7 +1339,8 @@ header{grid-row:1}main{grid-row:2}#kb{grid-row:3}
     on('#s-snd', 'change', e => { s.soundBy[deviceKey()] = e.target.checked; applySound(); save(); });
     on('#s-vol', 'input', e => { s.volume = +e.target.value; applySound(); save(); });
     on('#s-oct', 'change', e => { s.octave = MI.octave = +e.target.value; save(); });
-    on('#s-lag', 'input', e => { s.lag = +e.target.value; $('#s-lagv').textContent = s.lag; save(); });
+    on('#s-lag', 'input', e => { $('#s-lagv').textContent = s[lagKey()] = +e.target.value; save(); });
+    if ($('#s-rol')) on('#s-rol', 'change', async e => { P?.halt(); s.roland = MI.sysex = R.enabled = e.target.checked; save(); if (s.roland) await MI.reconnect(); else settings(); P?.redraw(true); });
     on('#s-fin', 'change', e => { s.fingers = e.target.checked; save(); P?.redraw(); });
     on('#s-re', 'click', () => MI.connect()); on('#s-ok', 'click', () => d.close());
     on('#s-exp', 'click', () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); const p = KL.profiles.current(); a.download = `klavierstunde-${p?.name ? p.name.replace(/[^\p{L}\p{N}]+/gu, '-') + '-' : ''}${day()}.json`; a.click(); });
@@ -1436,7 +1483,9 @@ header{grid-row:1}main{grid-row:2}#kb{grid-row:3}
     const ms = all.map(x => x.midi), lo = Math.min(36, ...ms), hi = Math.max(84, ...ms); setKeys(lo < 36 ? Math.max(21, lo - lo % 12) : 36, hi > 84 ? Math.min(108, Math.ceil(hi / 12) * 12) : 84);
     const el = document.createElement('div'); el.className = 'practice'; main.replaceChildren(el);
     $$('#nav a').forEach(a => a.classList.remove('on'));
-    const bpm = () => Math.round(piece.tempo * c.speed), spb = () => 60 / bpm();
+    const p0 = () => KL.pulse(piece.bars[c.from]);
+    // Das Klavier kennt nur ganze Schläge pro Minute, die App richtet sich dann danach
+    const bpm = () => R.on ? Math.min(500, Math.max(10, Math.round(piece.tempo * c.speed / p0()))) * p0() : Math.round(piece.tempo * c.speed), spb = () => 60 / bpm();
     const L = inLesson ? lesson() : null, block = L?.blocks[L.i];
 
     const chrome = () => {
@@ -1446,7 +1495,7 @@ header{grid-row:1}main{grid-row:2}#kb{grid-row:3}
         <label>Tempo <select id="spd">${[...new Set([.4, .5, .6, .7, .8, .9, 1, 1.1, c.speed])].sort().map(s => `<option value="${s}" ${s === c.speed ? 'selected' : ''}>${Math.round(piece.tempo * s / KL.pulse(piece.bars[0]))} (${Math.round(s * 100)} %)</option>`).join('')}</select></label>
         <label>Takte <select id="from" aria-label="Von Takt">${piece.bars.map((_, i) => `<option value="${i}" ${i === c.from ? 'selected' : ''}>${i + 1}</option>`).join('')}</select> bis <select id="to" aria-label="Bis Takt">${piece.bars.map((_, i) => `<option value="${i}" ${i === c.to ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label>
         <label>Tastenhilfe <select id="help">${[['auto', 'Automatisch'], ['on', 'Immer'], ['err', 'Nur bei Fehlern'], ['off', 'Aus']].map(([k, t]) => `<option value="${k}" ${S.set.help === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-        ${c.mode === 'play' ? `<label><input type="checkbox" id="metro" ${S.set.metro ? 'checked' : ''}>Metronom</label>${piece.backing || piece.back ? `<label><input type="checkbox" id="mel" ${S.set.melody ? 'checked' : ''}>${piece.back ? 'Übrige Stimmen' : 'Melodie'} mitspielen</label>` : ''}` : ''}</div>
+        ${c.mode === 'play' ? `<label><input type="checkbox" id="metro" ${S.set.metro ? 'checked' : ''}>Metronom${R.on ? R.grid(piece, c.from, c.to) ? ' (Klavier)' : ' (App, wegen Taktwechsel)' : ''}</label>${piece.backing || piece.back ? `<label><input type="checkbox" id="mel" ${S.set.melody ? 'checked' : ''}>${piece.back ? 'Übrige Stimmen' : 'Melodie'} mitspielen</label>` : ''}` : ''}</div>
         <div class="sheet"><div id="score"></div><div id="cursor" hidden></div></div><div id="count" aria-hidden="true"></div>`;
       const set = f => { stop(); f(); c.stage = null; chrome(); draw(); };
       const more = on => { el.classList.toggle('open', on); $('#more').setAttribute('aria-expanded', on); }; more(el.classList.contains('open'));
@@ -1468,7 +1517,7 @@ header{grid-row:1}main{grid-row:2}#kb{grid-row:3}
     const draw = async () => {
       await KL.score.ready; if (dead) return;
       view = KL.score.render($('#score'), piece, { from: c.from, to: c.to, hands: c.hands, fingers: S.set.fingers });
-      notes = select(all, c.hands, c.from, c.to); begin();
+      notes = select(all, c.hands, c.from, c.to); begin(); R.set(Math.round(bpm() / p0()), R.grid(piece, c.from, c.to)?.code ?? 0);
     };
     // Hilfe verblasst: beim Lernen sichtbar, im Tempo nur nach Fehlern
     const helpMode = () => S.set.help !== 'auto' ? S.set.help : c.mode === 'wait' && !isRead ? 'on' : 'err';
@@ -1490,18 +1539,22 @@ header{grid-row:1}main{grid-row:2}#kb{grid-row:3}
       if (c.mode === 'wait') { run = new Wait(notes); msg(''); show(); } else { $('#cursor').hidden = true; msg(''); $('.sheet').scrollTop = 0; }
       runBtn();
     };
-    const stop = () => { clearInterval(timer); cancelAnimationFrame(raf); audio.hush(); run = null; demo = false; const k = $('#count'); if (k) k.textContent = ''; $('.result')?.remove(); resetKeys(); };
+    const stop = () => { clearInterval(timer); cancelAnimationFrame(raf); audio.hush(); R.stop(); roll.me = null; run = null; demo = false; const k = $('#count'); if (k) k.textContent = ''; $('.result')?.remove(); resetKeys(); };
 
     // Gemeinsamer Zeitgeber für Durchspielen und Vorspielen
-    const roll = async ({ countIn, sounding, click, onTick, onEnd }) => {
-      await audio.start(); if (dead) return;
-      const b0 = ST[c.from], end = ST[c.to + 1], sp = spb(), me = {}; roll.me = me;
-      const t0 = audio.ctx.currentTime + .15 + countIn * sp - b0 * sp; // Zeit von Schlag 0
-      const clicks = [], p0 = KL.pulse(piece.bars[c.from]); for (let k = 0; k * p0 < countIn - 1e-6; k++) clicks.push([b0 - countIn + k * p0, !k]);
+    const roll = async ({ countIn, sounding, click, piano = false, onTick, onEnd }) => {
+      const me = roll.me = {}; await audio.start(); if (dead || roll.me !== me) return;
+      const b0 = ST[c.from], end = ST[c.to + 1], sp = spb(); if (piano) R.prepare();
+      const t0 = audio.ctx.currentTime + (piano ? .4 : .15) + countIn * sp - b0 * sp; // Zeit von Schlag 0
+      const clicks = [], cp = p0(); for (let k = 0; k * cp < countIn - 1e-6; k++) clicks.push([b0 - countIn + k * cp, !k]);
       for (let i = c.from; i <= c.to; i++) { const p = KL.pulse(piece.bars[i]); for (let k = 0; ST[i] + k * p < ST[i + 1] - 1e-6; k++) clicks.push([ST[i] + k * p, !k]); }
       let ci = 0, si = 0; const q = [...sounding].sort((a, b) => a.t - b.t);
+      // Metronom im Klavier: Es startet auf einer Eins und läuft im selben Tempo weiter. Bis es läuft, klickt die App.
+      const perfAt = b => performance.now() + (t0 + b * sp - audio.heard()) * 1000, free = piano && !R.grid(piece, c.from, c.to).code;
+      const pulseAt = (b, strong, want) => { if (piano && want && !R.running && (strong || free)) R.start(perfAt(b)); else if (R.running && !want) R.stop(perfAt(b) - 40); if (want && !R.running) audio.click(t0 + b * sp, strong); };
       const pump = () => { const lim = audio.ctx.currentTime + .15;
-        for (; ci < clicks.length && t0 + clicks[ci][0] * sp < lim; ci++) if (clicks[ci][0] < b0 || click()) audio.click(t0 + clicks[ci][0] * sp, clicks[ci][1]);
+        for (; ci < clicks.length && t0 + clicks[ci][0] * sp < lim; ci++) pulseAt(...clicks[ci], clicks[ci][0] < b0 || click());
+        if (R.running && t0 + end * sp < lim) R.stop(perfAt(end) - 40);
         for (; si < q.length && t0 + q[si].t * sp < lim; si++) audio.note(q[si].midi, q[si].v || 72, t0 + q[si].t * sp, q[si].d * sp * .95); };
       timer = setInterval(() => { pump(); tick(); }, 25);
       const tick = () => { if (dead || roll.me !== me) return; const s = audio.heard() - t0, b = s / sp; onTick(b, s); if (b > end + .5) { clearInterval(timer); cancelAnimationFrame(raf); onEnd(); } };
@@ -1512,7 +1565,7 @@ header{grid-row:1}main{grid-row:2}#kb{grid-row:3}
       stop(); el.classList.remove('open'); view.clear(); follow.y = null; const g = new Play(notes, spb()); run = g; runBtn(); msg('');
       const back = piece.back ? S.set.melody ? piece.back.filter(x => x.bar >= c.from && x.bar <= c.to) : [] : piece.backing && S.set.melody ? flatten({ ...piece, bars: piece.backing.map(r => ({ r, l: [] })) }).filter(x => x.bar >= c.from && x.bar <= c.to).map(x => ({ ...x, v: 80 })) : [];
       const b0 = ST[c.from], pu = KL.pulse(piece.bars[c.from]); let now = b0 - piece.ts, shown = -1;
-      const toSong = await roll({ countIn: piece.ts, sounding: back, click: () => S.set.metro,
+      const toSong = await roll({ countIn: piece.ts, sounding: back, click: () => S.set.metro, piano: R.on && !!R.grid(piece, c.from, c.to),
         onTick: (b, s) => { now = b; const k = $('#count'); if (k) k.textContent = b < b0 - .02 && b > b0 - piece.ts - .2 ? Math.max(1, Math.floor((b - b0 + piece.ts) / pu + 1.02)) : '';
           g.missedUntil(s).forEach(x => cls(x, 'bad'));
           if (helpMode() === 'on') { const i = notes.findIndex(x => x.t >= b - .1); if (i >= 0 && notes[i].t !== shown) { shown = notes[i].t; resetKeys(); paint(notes.filter(x => x.t === shown)); } } },
@@ -1526,7 +1579,7 @@ header{grid-row:1}main{grid-row:2}#kb{grid-row:3}
     };
 
     const finish = res => {
-      clearInterval(timer); cancelAnimationFrame(raf); audio.hush(); run = null; runBtn(); $('#cursor').hidden = true; resetKeys(); msg(''); el.classList.remove('open');
+      clearInterval(timer); cancelAnimationFrame(raf); audio.hush(); R.stop(); run = null; runBtn(); $('#cursor').hidden = true; resetKeys(); msg(''); el.classList.remove('open');
       const full = c.from === 0 && c.to === n - 1, ok = res.score >= PASS, p = S.prog[piece.id] ??= { stage: stageOf(piece.id), runs: [] };
       p.last = Date.now(); p.runs = [...(p.runs || []), { d: day(), s: res.score, st: c.stage }].slice(-30);
       const staged = full && c.stage !== null;
@@ -1559,14 +1612,15 @@ header{grid-row:1}main{grid-row:2}#kb{grid-row:3}
           else if (r.type === 'wrong') { mark(m, 'wrong'); w.step.notes.forEach(x => cls(x, 'bad')); const need = w.step.notes.filter(x => !w.fresh.has(x.midi)); msg(`${KL.deName(m)} gespielt, gesucht ${need.length > 1 ? 'sind' : 'ist'} ${need.map(x => KL.deName(x.midi)).join(', ')}.`); if (helpMode() !== 'off') paint(need); }
           else if (r.type === 'step') { r.steps.forEach(s => s.notes.forEach(x => cls(x, s.errors ? 'bad' : 'ok'))); msg(''); if (w.done) finish(w.result()); else show(); }
         } else if (run.time) {
-          const r = run.on(m, run.time(perf) - S.set.lag / 1000);
+          const r = run.on(m, run.time(perf) - (S.set[lagKey()] || 0) / 1000);
           if (r.type === 'ok') { cls(r.note, 'ok'); mark(m, 'good'); setTimeout(() => mark(m, 'good', false), 200); }
           else if (r.type === 'wrong') mark(m, 'wrong');
         }
       },
       off(m) { if (run && !demo && c.mode === 'wait') { run.off(m); mark(m, 'good', false); if (helpMode() === 'on') paint(run.step?.notes.filter(x => x.midi === m) || []); } },
       toggle() { if (!view || !notes?.length) return; if (c.mode === 'wait') begin(); else if (run && !demo) begin(); else startPlay(); },
-      redraw() { draw(); },
+      redraw(all) { if (all) chrome(); draw(); },
+      halt() { stop(); },
       tick() { if (document.hidden || Date.now() - lastInput > 9e4) return; S.log[day()] = (S.log[day()] || 0) + 1; if (block) { block.sec++; clock(); } if (S.log[day()] % 5 === 0) save(); },
       destroy() { stop(); setKeys(36, 84); awake(false); dead = true; P = null; save(); }
     };
