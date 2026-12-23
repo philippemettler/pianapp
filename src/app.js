@@ -112,8 +112,8 @@
     if ($('#s-rol')) on('#s-rol', 'change', async e => { P?.halt(); s.roland = MI.sysex = R.enabled = e.target.checked; save(); if (s.roland) await MI.reconnect(); else settings(); P?.redraw(true); });
     on('#s-fin', 'change', e => { s.fingers = e.target.checked; save(); P?.redraw(); });
     on('#s-re', 'click', () => MI.connect()); on('#s-ok', 'click', () => d.close());
-    on('#s-exp', 'click', () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); const p = KL.profiles.current(); a.download = `klavierstunde-${p?.name ? p.name.replace(/[^\p{L}\p{N}]+/gu, '-') + '-' : ''}${day()}.json`; a.click(); });
-    on('#s-imp', 'change', async e => { try { const x = JSON.parse(await e.target.files[0].text()); if (!x.prog || !x.set || !Array.isArray(x.own)) throw 0; Object.assign(S, x); save(); location.reload(); } catch { $('#s-msg').textContent = 'Diese Datei ist keine Sicherung der Klavierstunde.'; } });
+    on('#s-exp', 'click', () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); const p = KL.profiles.current(); a.download = `pianapp-${p?.name ? p.name.replace(/[^\p{L}\p{N}]+/gu, '-') + '-' : ''}${day()}.json`; a.click(); });
+    on('#s-imp', 'change', async e => { try { const x = JSON.parse(await e.target.files[0].text()); if (!x.prog || !x.set || !Array.isArray(x.own)) throw 0; Object.assign(S, x); save(); location.reload(); } catch { $('#s-msg').textContent = 'Diese Datei ist keine Sicherung von PianApp.'; } });
     if (!d.open) d.showModal();
   };
 
