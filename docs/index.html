@@ -107,6 +107,12 @@ dialog{border:0;border-radius:24px;padding:28px;width:min(560px,94vw);color:var(
 #i-file{position:absolute;width:1px;height:1px;min-height:0;padding:0;opacity:0}
 .track{grid-template-columns:minmax(0,1fr) minmax(150px,280px)}.track strong{overflow-wrap:anywhere}label.check{display:flex;gap:10px;align-items:center;margin-bottom:12px}label.check[hidden]{display:none}
 #i-score:not(:empty){background:#fff;border:14px solid #fff;border-radius:20px;box-shadow:var(--card);margin-top:12px;overflow:hidden}
+/* Unterricht-Version */
+header strong b{font-weight:400}@media(max-width:480px){header strong b{display:none}}
+.block.piece{grid-template-columns:minmax(0,1fr) auto;min-height:0;padding:16px 20px}.empty{background:#fff;border-radius:20px;box-shadow:var(--card);padding:26px;display:grid;gap:12px;justify-items:start}.empty p{max-width:52ch}
+.pick{position:relative;cursor:pointer}.pick input{position:absolute;width:1px;height:1px;min-height:0;padding:0;opacity:0}
+.shots{display:grid;gap:14px;justify-items:center}.shots img{display:block;max-width:100%;border-radius:8px}.shots.edit{grid-template-columns:repeat(auto-fill,minmax(130px,220px));justify-content:start;align-items:start;margin:0 0 18px}.shots figure{margin:0;display:grid;gap:8px;justify-items:start}#i-shots{max-height:60vh;overflow:auto;margin-top:12px;border:1px solid var(--line);border-radius:20px;background:#fff;padding:12px}
+.foto .shots{padding:12px 0}.foto .shots img{max-width:min(100%,1100px)}body:has(.practice.foto) #kb{display:none}#fotos{width:min(1000px,96vw)}
 #more{display:none}
 @media(max-width:1000px){header strong{margin-right:6px}header strong span{display:none}.gate header strong span{display:inline}}
 @media(max-width:860px){body:not(.gate) header strong{display:none}}
@@ -115,6 +121,7 @@ dialog{border:0;border-radius:24px;padding:28px;width:min(560px,94vw);color:var(
 @media(max-width:700px){:root{--kb:84px}.result{grid-template-columns:1fr}.result .row{justify-content:flex-start}
   .item{grid-template-columns:minmax(0,1fr) auto}.item .dots{grid-row:2}.track{grid-template-columns:1fr}.list{padding:0 16px}.stats{gap:8px}.stats div{padding:14px 12px;font-size:14px;line-height:1.3}.stats b{font-size:22px}.week{gap:3px;padding:18px 12px 12px}.week div{font-size:11px}
   .block{grid-template-columns:44px minmax(0,1fr) 40px 44px;gap:5px 10px;padding:12px 14px;min-height:0}.block .min{width:44px;height:44px;font-size:17px;grid-row:1/3}.block h2{font-size:16px}.block .stage{grid-column:2;grid-row:2}.block .stage .dots+*,.block .stage .soft{display:none}.block .sq{grid-row:1/3}.block .i-swap{grid-column:3;width:40px}.block .i-play{grid-column:4}
+  .block.piece{grid-template-columns:minmax(0,1fr) auto}.block.piece:has([data-edit]){grid-template-columns:minmax(0,1fr)}
   .time{margin:16px 0}.item:has([data-edit]){grid-template-columns:minmax(0,1fr)}.item:has([data-edit]) .dots{grid-row:auto}
   .today .top .row{width:100%;flex-wrap:nowrap}.today .top .seg button{padding:0 9px}#go{flex:1 0 auto;padding:0 14px}}
 /* Handy und kleine Tablets: Kopfzeile weg beim Üben, Optionen einklappbar */
@@ -149,6 +156,7 @@ dialog{border:0;border-radius:24px;padding:28px;width:min(560px,94vw);color:var(
 <section id="kb" aria-label="Klaviatur"><div id="keys"></div></section>
 <dialog id="settings"></dialog>
 <dialog id="profiles" aria-label="Profile"></dialog>
+<dialog id="fotos" aria-label="Foto der Noten"></dialog>
 <script>/*!
  * VexFlow 5.0.0   2025-03-05T17:05:43.991Z   0ca6f889545c33cce851b420c24945f6eb685aeb
  * Copyright (c) 2023-present VexFlow contributors (see https://github.com/vexflow/vexflow/blob/main/AUTHORS.md).
@@ -1672,10 +1680,34 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
   }
 })();
 
+// Fotos der Noten: liegen in IndexedDB statt im localStorage, weil sie dafür zu gross sind. Nur die Unterricht-Version nutzt das.
+// Ein Eintrag pro Stück: Schlüssel „Profil/Stück“, Wert ist die Liste der Seiten als JPEG.
+(() => {
+  let db = null;
+  const open = () => db ??= new Promise((ok, no) => { const r = indexedDB.open('unterricht', 1); r.onupgradeneeded = () => r.result.createObjectStore('fotos'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); r.onblocked = () => no(new Error('blockiert')); }).catch(e => { db = null; throw e; });
+  const run = async (mode, f) => { const d = await open(); return new Promise((ok, no) => { const t = d.transaction('fotos', mode), r = f(t.objectStore('fotos')); t.oncomplete = () => ok(r?.result); t.onerror = t.onabort = () => no(t.error); }); };
+  const get = key => run('readonly', s => s.get(key)).then(x => x || [], () => []);
+  const put = (key, pages) => run('readwrite', s => s.put(pages, key)).then(() => { navigator.storage?.persist?.().catch(() => {}); return true; }, () => false);
+  const del = key => run('readwrite', s => s.delete(key)).catch(() => {});
+  const drop = profile => run('readwrite', s => s.delete(IDBKeyRange.bound(profile + '/', profile + '/\uffff'))).catch(() => {});
+  // Verkleinern spart Platz; 2400 Pixel genügen zum Lesen und zum Auslesen
+  const shrink = async file => {
+    let b; try { b = await createImageBitmap(file); } catch { throw Object.assign(new Error('Dieses Bild lässt sich nicht öffnen. Nimm ein JPG oder PNG.'), { user: true }); }
+    const k = Math.min(1, 2400 / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k);
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; g.drawImage(b, 0, 0, c.width, c.height); b.close();
+    return new Promise((ok, no) => c.toBlob(x => x ? ok(x) : no(new Error('Bild')), 'image/jpeg', .88));
+  };
+  KL.shots = { get, put, del, drop, shrink };
+})();
+
+// Noten aus Fotos lesen. Noch ohne Leser: Fotos werden nur angezeigt.
+(() => { KL.photo = { ready: false, credit: '', read: async () => { throw new Error('kein Leser'); }, stop() {} }; })();
+
 // Profile auf dem Gerät: jede Person hat einen eigenen Speicherplatz, ohne Konto und Passwort.
 (() => {
   // Das erste Profil behält den ursprünglichen Schlüssel, damit der bisherige Fortschritt bleibt
-  const FIRST = 'klavierstunde.v1', LIST = 'klavierstunde.profile', NOW = 'klavierstunde.aktiv', MAX = 30;
+  // Beide Versionen liegen unter derselben Adresse und teilen den Speicher, deshalb eigene Schlüssel
+  const U = !!window.UNTERRICHT, NS = U ? 'unterricht' : 'klavierstunde', FIRST = NS + '.v1', LIST = NS + '.profile', NOW = NS + '.aktiv', MAX = 30;
   const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
@@ -1699,24 +1731,24 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
     return '';
   };
   const rename = (id, name) => check(name, id) || (write(LIST, list().map(p => p.id === id ? { ...p, name } : p)) ? '' : 'Der Name liess sich nicht speichern.');
-  const remove = id => {
+  const remove = async id => {
     const l = list(), active = current()?.id === id; if (l.length < 2) return;
     if (!write(LIST, l.filter(p => p.id !== id))) return;
-    localStorage.removeItem(keyOf(id));
+    localStorage.removeItem(keyOf(id)); if (U) await KL.shots.drop(id);
     if (active) use(null);
   };
 
   const button = () => { const b = $('#who'), p = current(); b.innerHTML = `<span>${esc(p?.name || (list().length > 1 && p ? nameOf(p) : 'Profile'))}</span>`; b.title = 'Profile verwalten'; };
   const manage = (msg = '') => {
     const d = $('#profiles'), l = list(), now = current()?.id;
-    d.innerHTML = `<h2>Profile</h2><p class="soft" style="margin-top:6px">Jedes Profil hat eigenen Fortschritt, eigene Lektionen und eigene Begleitungen. Alles bleibt auf diesem Gerät. Es gibt kein Passwort.</p>
+    d.innerHTML = `<h2>Profile</h2><p class="soft" style="margin-top:6px">Jedes Profil hat ${U ? 'eigene Stücke und eigenen Fortschritt' : 'eigenen Fortschritt, eigene Lektionen und eigene Begleitungen'}. Alles bleibt auf diesem Gerät. Es gibt kein Passwort.</p>
       <div class="profs">${l.map(p => `<div><input data-name="${esc(p.id)}" value="${esc(p.name)}" placeholder="${p.name ? '' : 'Dein Name'}" maxlength="${MAX}" aria-label="Name von ${esc(nameOf(p))}">${p.id === now ? '<span class="soft">Aktiv</span>' : `<button data-use="${esc(p.id)}">Wechseln</button>`}${l.length > 1 ? `<button data-rm="${esc(p.id)}">Löschen</button>` : ''}</div>`).join('')}</div>
       <form id="p-new" class="row"><input id="p-name" placeholder="Name der neuen Person" maxlength="${MAX}" aria-label="Name der neuen Person" autocomplete="off"><button>Profil anlegen</button></form>
       <p class="err" id="p-msg" role="alert">${esc(msg)}</p><div class="row" style="justify-content:flex-end"><button class="main" id="p-ok">Fertig</button></div>`;
     const all = (s, f) => d.querySelectorAll(s).forEach(f);
     all('[data-name]', i => i.onchange = () => { const e = rename(i.dataset.name, i.value.trim()); $('#p-msg').textContent = e; if (e) i.value = l.find(p => p.id === i.dataset.name).name; else { l.find(p => p.id === i.dataset.name).name = i.value.trim(); button(); } });
     all('[data-use]', b => b.onclick = () => use(b.dataset.use));
-    all('[data-rm]', b => b.onclick = () => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Samt Fortschritt löschen?'; return; } remove(b.dataset.rm); button(); manage(); });
+    all('[data-rm]', b => b.onclick = async () => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Samt Fortschritt löschen?'; return; } await remove(b.dataset.rm); button(); manage(); });
     $('#p-new').onsubmit = e => { e.preventDefault(); const i = $('#p-name'), err = add(i.value.trim()); if (err) { $('#p-msg').textContent = err; return; } button(); manage(); };
     $('#p-ok').onclick = () => d.close();
     d.onclose = () => { if (document.body.classList.contains('gate')) current() ? location.reload() : gate(); };
@@ -1737,6 +1769,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const main = $('#main');
+  const U = !!window.UNTERRICHT; // Version für die Klavierstunde: nur die hochgeladenen Stücke, keine Lektionen und Stufen
   if (window.PWA && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
   const who = KL.profiles.current();
   if (!who) return KL.profiles.gate(); // nach der Wahl lädt die Seite neu
@@ -1751,9 +1784,9 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
   const touch = matchMedia('(pointer:coarse)').matches;
   const save = () => { if (KL.profiles.list().every(p => p.id !== who.id)) return; /* Profil gelöscht */ try { localStorage.setItem(KEY, JSON.stringify(S)); return true; } catch { return false; /* privates Fenster: läuft ohne Speicher weiter */ } };
   const day = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const own = () => S.own.map(o => o.tracks ? KL.imported(o) : KL.custom(o));
+  const own = () => S.own.map(o => o.tracks ? KL.imported(o) : o.photos ? { id: o.id, cat: 'own', title: o.title, sub: '', def: o, sheet: true } : KL.custom(o));
   const readLevel = () => Math.min(4, 1 + Math.floor((S.prog.blatt?.passes ?? 0) / 3));
-  const getItem = id => id === 'blatt' ? KL.sightread(readLevel(), 1 + S.readN * 7919 + Math.floor(Date.now() / 1000)) : items.find(i => i.id === id) || own().find(i => i.id === id);
+  const getItem = id => U ? own().find(i => i.id === id) : id === 'blatt' ? KL.sightread(readLevel(), 1 + S.readN * 7919 + Math.floor(Date.now() / 1000)) : items.find(i => i.id === id) || own().find(i => i.id === id);
   const stageOf = id => S.prog[id]?.stage ?? (items.find(i => i.id === id)?.cat === 'warmup' ? 2 : 0);
   const dots = id => id === 'blatt' ? '' : `<div class="dots" role="img" aria-label="${stageOf(id)} von 6 Stufen geschafft">${STAGES.map((_, i) => `<i class="${i < stageOf(id) ? 'on' : ''}"></i>`).join('')}</div>`;
   const stageName = id => id === 'blatt' ? `Stufe ${readLevel()}` : stageOf(id) >= 6 ? 'Zur Auffrischung' : STAGES[stageOf(id)].name;
@@ -1836,7 +1869,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       <label><span>Zeitversatz ausgleichen${R.on ? ' (Metronom des Klaviers)' : ''}: <span id="s-lagv">${s[lagKey()] || 0}</span> ms</span><input type="range" id="s-lag" min="-100" max="300" step="10" value="${s[lagKey()] || 0}"><span class="soft">Stelle das höher, wenn die App dich beim Durchspielen als zu spät meldet, obwohl du genau im Klick spielst.</span></label>
       <label class="check"><input type="checkbox" id="s-fin" ${s.fingers ? 'checked' : ''}> Fingersätze in den Noten zeigen</label></div>
       <div class="row"><button id="s-re">Neu verbinden</button><button id="s-exp">Fortschritt sichern</button><label class="btn row" style="cursor:pointer">Sicherung laden<input type="file" id="s-imp" accept=".json" hidden></label><button class="main" id="s-ok">Fertig</button></div>
-      <p class="soft" style="font-size:14px;margin-top:10px">Sichern und Laden gelten für ${KL.profiles.list().length > 1 ? `das Profil „${esc(KL.profiles.nameOf(KL.profiles.current() || who))}“` : 'dein Profil'}. Laden ersetzt dessen Fortschritt.</p><p id="s-msg" class="err"></p><p class="soft" style="font-size:13px;margin-top:12px">Klavierklang: Salamander Grand Piano von Alexander Holm, CC BY 3.0. Notensatz: VexFlow. Schrift: Instrument Sans.</p>`;
+      <p class="soft" style="font-size:14px;margin-top:10px">Sichern und Laden gelten für ${KL.profiles.list().length > 1 ? `das Profil „${esc(KL.profiles.nameOf(KL.profiles.current() || who))}“` : 'dein Profil'}. Laden ersetzt dessen Fortschritt.${U ? ' Fotos sind in der Sicherung nicht enthalten.' : ''}</p><p id="s-msg" class="err"></p><p class="soft" style="font-size:13px;margin-top:12px">Klavierklang: Salamander Grand Piano von Alexander Holm, CC BY 3.0. Notensatz: VexFlow. Schrift: Instrument Sans.${U ? KL.photo.credit : ''}</p>`;
     const on = (id, ev, f) => $(id).addEventListener(ev, f);
     on('#s-in', 'change', e => { s.input = MI.choice = e.target.value; save(); MI.rewire(); });
     on('#s-snd', 'change', e => { s.soundBy[deviceKey()] = e.target.checked; applySound(); save(); });
@@ -1865,6 +1898,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
     b.id = (b.cat === 'warmup' ? KL.pickWarmup(pool, S.prog, used) : KL.pickItem(pool, S.prog, Date.now(), used)).id; save(); home();
   };
   const home = () => {
+    if (U) return pieces();
     const L = lesson(), done = L.i >= L.blocks.length, begun = L.i > 0 || L.blocks[0].sec > 0;
     main.innerHTML = `<div class="wrap today"><div class="top"><div><h1>${done ? 'Geschafft für heute' : 'Deine Lektion'}</h1><p class="soft" id="midihint" style="margin-top:8px;max-width:52ch">${hint()}</p></div>
       <div class="row"><span class="seg" role="group" aria-label="Dauer der Lektion">${Object.keys(PLAN).map(m => `<button data-min="${m}" class="${+m === S.minutes ? 'on' : ''}" aria-pressed="${+m === S.minutes}">${m} min</button>`).join('')}</span><button class="main ic i-play" id="go">${done ? 'Neue Lektion' : begun ? 'Weiter üben' : 'Lektion starten'}</button></div></div>
@@ -1887,6 +1921,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
 
   // ---------- Eigene Begleitung ----------
   const editor = (o = { title: '', chords: '', ts: 4, tempo: 80, pattern: 'block' }) => {
+    if (U) return manage();
     main.innerHTML = `<div class="wrap">${o.id ? '' : `<h1>Eigene Songs</h1><section id="drop"><h2>Datei importieren</h2><p class="soft">MusicXML (.musicxml, .xml, .mxl), PDF-Noten oder MIDI (.mid). Der Song bleibt auf diesem Gerät. Wenn du die Wahl hast, nimm MusicXML. PDFs müssen direkt aus einem Notenprogramm stammen, Scans und Fotos gehen nicht.</p><label class="btn main" id="i-pick">Datei wählen<input type="file" id="i-file" ${touch ? '' : 'accept=".mid,.midi,.kar,.rmi,.musicxml,.xml,.mxl,.pdf"'}></label><p class="soft" id="i-wait" role="status"></p><p class="err" id="i-err" role="alert"></p></section>`}
       ${S.own.length && !o.id ? `<h2>Gespeichert</h2>${listOf(own())}` : ''}
       <h2>Begleitung aus Akkorden</h2><p class="soft" style="margin-top:8px;max-width:68ch">Tippe die Akkorde deines Songs ein. Die App schreibt daraus Noten für beide Hände, mit kurzen Wegen zwischen den Griffen, und führt dich durch alle Übungsstufen.</p>
@@ -1932,8 +1967,9 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       <label>Von Takt<select id="i-from">${bars(d.from)}</select></label><label>Bis Takt<select id="i-to">${bars(d.to)}</select></label></div>
       <h2>Wer spielt was?</h2><div class="list">${d.tracks.map((t, i) => `<label class="item track"><span><strong>${esc(t.name)}</strong> <span class="soft">${t.n.length} ${t.n.length === 1 ? 'Ton' : 'Töne'}</span></span><select data-role="${i}">${roles.map(([k, x]) => `<option value="${k}" ${k === d.roles[i] ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`).join('')}</div>
       <label class="check" id="i-foldrow"><input type="checkbox" id="i-fold" ${d.fold ? 'checked' : ''}><span id="i-foldt"></span></label>
-      <p class="err" id="i-err" role="alert"></p><div class="row"><button class="main" id="i-go">Speichern und üben</button><button id="i-no">Abbrechen</button><button id="i-mid">Als MIDI-Datei speichern</button></div>
-      <h2 style="margin-top:30px">Vorschau</h2>${d.pdf ? `<p class="soft" id="i-pdf">Aus dem PDF gelesen. Vergleiche die Vorschau mit deinen Noten.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>${n > d.doubt.length ? ', dort ging der Rhythmus nicht auf' : ''}.` : ''}</p>` : ''}<p class="soft" id="i-info"></p><div id="i-score"></div></div>`;
+      <p class="err" id="i-err" role="alert"></p><div class="row"><button class="main" id="i-go">${U ? 'Speichern' : 'Speichern und üben'}</button><button id="i-no">Abbrechen</button><button id="i-mid">Als MIDI-Datei speichern</button></div>
+      <h2 style="margin-top:30px">Vorschau</h2>${d.pdf ? `<p class="soft" id="i-pdf">Aus dem PDF gelesen. Vergleiche die Vorschau mit deinen Noten.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>${n > d.doubt.length ? ', dort ging der Rhythmus nicht auf' : ''}.` : ''}</p>` : ''}${d.shots ? '<p class="soft" id="i-shot">Aus dem Foto gelesen. Vergleiche die Vorschau mit deinen Noten, beim Lesen können Fehler passieren.</p><div class="shots" id="i-shots"></div>' : ''}<p class="soft" id="i-info"></p><div id="i-score"></div></div>`;
+    if (d.shots) pictures($('#i-shots'), d.shots);
     let piece = null;
     const show = async () => {
       const out = KL.imports.outside(d); $('#i-foldrow').hidden = !out; $('#i-foldt').textContent = `${out} ${out === 1 ? 'Ton liegt' : 'Töne liegen'} ausserhalb von 49 Tasten. Um Oktaven in den Bereich verschieben.`;
@@ -1954,12 +1990,14 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       a.href = u; a.download = title.replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.mid'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1e4);
     };
     $('#i-no').onclick = () => { setPreview(null); editor(); main.scrollTop = 0; };
-    $('#i-go').onclick = () => {
-      if (!piece) return; const before = S.own, prog = src.id && S.prog[src.id];
-      const x = { ...d, id: src.id || 'own-' + Date.now(), title: $('#i-t').value.trim() || 'Mein Song', tempo: Math.min(240, Math.max(30, num($('#i-bpm').value) || 80)) };
+    $('#i-go').onclick = async () => {
+      if (!piece) return; const { shots, newId, ...keep } = d, before = S.own, prog = src.id && S.prog[src.id];
+      const x = { ...keep, id: src.id || newId || 'own-' + Date.now(), title: $('#i-t').value.trim() || 'Mein Song', tempo: Math.min(240, Math.max(30, num($('#i-bpm').value) || 80)) };
       S.own = src.id ? before.map(o => o.id === x.id ? x : o) : [...before, x];
       if (src.id && ['roles', 'from', 'to', 'fold'].some(k => String(src[k]) !== String(x[k]))) delete S.prog[x.id];
       if (!save()) { S.own = before; if (prog) S.prog[src.id] = prog; save(); $('#i-err').textContent = 'Der Speicher dieses Browsers ist voll oder gesperrt. Lösche einen anderen importierten Song und versuche es noch einmal.'; return; }
+      if (shots) await KL.shots.put(shotKey(x.id), shots);
+      if (U) { setPreview(null); return manage(`„${x.title}“ ist gespeichert.`); }
       practice(getItem(x.id), {});
     };
     main.scrollTop = 0;
@@ -1967,6 +2005,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
 
   // ---------- Fortschritt ----------
   const progress = () => {
+    if (U) return minutes();
     const days = Array.from({ length: 14 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - 13 + i); return d; });
     const mon = new Date(); mon.setDate(mon.getDate() - (mon.getDay() + 6) % 7);
     const wk = Object.entries(S.log).filter(([d]) => d >= day(mon)), min = Math.round(wk.reduce((a, x) => a + x[1], 0) / 60), top = Math.max(30 * 60, ...days.map(d => S.log[day(d)] || 0));
@@ -1975,6 +2014,87 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       <h2>Minuten pro Tag, letzte zwei Wochen</h2><div class="week">${days.map(d => { const s = S.log[day(d)] || 0; return `<div>${s >= 30 ? Math.max(1, Math.round(s / 60)) : ''}<i class="${s ? '' : 'nil'}" style="height:${s / top * 100}px"></i>${d.getDate()}.</div>`; }).join('')}</div>
       <h2>Zuletzt geübt</h2>${list.length ? listOf(list).replace(/<button data-(edit|del)[^>]*>[^<]*<\/button>/g, '') : '<p class="soft" style="margin-top:8px">Noch nichts. Starte unter „Heute“ deine erste Lektion.</p>'}</div>`;
     bindList();
+  };
+
+  // ---------- Unterricht: nur die Stücke, die gerade in der Klavierstunde dran sind ----------
+  const entry = id => S.prog[id] ??= { stage: 0, runs: [] };
+  const shotKey = id => who.id + '/' + id;
+  // Zuletzt gewählte Einstellung des Stücks; beim ersten Mal beide Hände, die App wartet
+  const free = (piece, n) => { const f = S.prog[piece.id]?.cfg, ok = f && f.from >= 0 && f.from <= f.to && f.to < n; return { stage: null, hands: piece.only || 'rl', mode: 'wait', speed: 1, ...(f && { hands: f.hands, mode: f.mode, speed: f.speed }), from: ok ? f.from : 0, to: ok ? f.to : n - 1 }; };
+  let secs = 0; const practised = id => { if (secs.id !== id) secs = { id, n: 0 }; if (++secs.n >= 60) entry(id).last = Date.now(); };
+  const when = id => { const t = S.prog[id]?.last; if (!t) return 'Noch nicht geübt'; const a = new Date(t), b = new Date(); a.setHours(0, 0, 0, 0); b.setHours(0, 0, 0, 0); const n = Math.round((b - a) / 864e5); return n < 1 ? 'Heute geübt' : n === 1 ? 'Gestern geübt' : `Vor ${n} Tagen geübt`; };
+  const pictures = (box, pages) => { box.replaceChildren(...pages.map((b, i) => { const m = new Image(); m.alt = `Seite ${i + 1}`; m.src = URL.createObjectURL(b); m.onload = m.onerror = () => URL.revokeObjectURL(m.src); return m; })); if (!pages.length) box.textContent = 'Das Foto ist auf diesem Gerät nicht mehr vorhanden.'; };
+  const rows = (xs, f) => `<div class="blocks">${xs.map(i => `<article class="block piece"><div><h2>${esc(i.title)}</h2><span class="soft">${i.sheet ? 'Nur Foto, ohne Prüfung. ' : ''}${when(i.id)}</span></div>${f(i)}</article>`).join('')}</div>`;
+  const pieces = () => {
+    const xs = own();
+    main.innerHTML = `<div class="wrap today"><div class="top"><div><h1>Deine Stücke</h1><p class="soft" id="midihint" style="margin:8px 0 26px;max-width:52ch">${hint()}</p></div></div>${xs.length ? rows(xs, i => `<button class="main ic i-play" data-open="${esc(i.id)}" aria-label="${esc(i.title)} üben">Üben</button>`) : '<section class="empty"><h2>Noch keine Stücke</h2><p class="soft">Fotografiere die Noten aus der Klavierstunde oder lade eine Datei. Hier stehen dann nur diese Stücke.</p><button class="main" id="u-add">Stück hinzufügen</button></section>'}</div>`;
+    bindList(); if ($('#u-add')) $('#u-add').onclick = () => { location.hash = 'eigene'; };
+  };
+  const manage = (note = '') => {
+    const xs = own();
+    main.innerHTML = `<div class="wrap"><h1>Stücke verwalten</h1><section id="drop"><h2>Stück hinzufügen</h2><p class="soft">Fotografiere die Noten gerade von oben, bei gutem Licht und eine Seite pro Bild. Es gehen auch Dateien: Bilder, PDF, MusicXML oder MIDI. Alles bleibt auf diesem Gerät.</p><div class="row"><label class="btn main pick" id="u-cam">Noten fotografieren<input type="file" accept="image/*" capture="environment"></label><label class="btn pick" id="i-pick">Datei wählen<input type="file" id="i-file" multiple ${touch ? '' : 'accept="image/*,.mid,.midi,.kar,.rmi,.musicxml,.xml,.mxl,.pdf"'}></label></div><p class="soft" id="i-wait" role="status">${esc(note)}</p><p class="err" id="i-err" role="alert"></p></section>
+      <h2>Aktuelle Stücke</h2>${xs.length ? `<p class="soft" style="margin:6px 0 14px">Lösche ein Stück, sobald es in der Klavierstunde nicht mehr dran ist.</p>${rows(xs, i => `<div class="row"><button data-edit="${esc(i.id)}">Bearbeiten</button><button data-del="${esc(i.id)}">Löschen</button></div>`)}${xs.length > 1 ? '<p style="margin-top:18px"><button id="u-all">Alle Stücke löschen</button></p>' : ''}` : '<p class="soft" style="margin-top:8px">Noch keine.</p>'}</div>`;
+    main.scrollTop = 0; let busy = 0;
+    const open = async fs => {
+      fs = [...fs]; if (!fs.length) return; const me = ++busy, live = () => me === busy && $('#u-cam'), wait = t => { if (live()) $('#i-wait').textContent = t; }; $('#i-err').textContent = ''; wait('Datei wird gelesen …');
+      try {
+        const pics = fs.filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic)$/i.test(f.name)), f = fs.find(f => !pics.includes(f));
+        if (pics.length && f) throw Object.assign(new Error('Wähle entweder Bilder oder eine Notendatei.'), { user: true });
+        if (!pics.length && fs.length > 1) throw Object.assign(new Error('Wähle die Notendateien bitte einzeln.'), { user: true });
+        if (pics.length) { const shots = []; for (const p of pics) shots.push(await KL.shots.shrink(p)); if (live()) photo({ shots, title: '' }); }
+        else { const d = await KL.imports.read(new Uint8Array(await f.arrayBuffer()), f.name, (i, n) => wait(`Seite ${i} von ${n} wird gelesen …`)); if (live()) importer(d); }
+      } catch (e) { if (live()) $('#i-err').textContent = e.user ? e.message : 'Diese Datei liess sich nicht lesen.'; }
+      wait('');
+    };
+    $$('#drop input').forEach(i => i.onchange = e => { open([...e.target.files]); e.target.value = ''; });
+    const z = $('#drop'), over = on => z.classList.toggle('over', on); z.ondragover = e => { e.preventDefault(); over(true); }; z.ondragleave = () => over(false); z.ondrop = e => { e.preventDefault(); over(false); open(e.dataTransfer.files); };
+    const remove = async ids => { S.own = S.own.filter(x => !ids.includes(x.id)); for (const id of ids) { delete S.prog[id]; await KL.shots.del(shotKey(id)); } save(); manage(); };
+    const twice = (b, t, f) => { b.onclick = () => { if (b.dataset.sure) return f(); b.dataset.sure = 1; b.textContent = t; }; };
+    $$('[data-edit]').forEach(b => b.onclick = async () => { const x = S.own.find(x => x.id === b.dataset.edit); if (!x.photos) return importer(x); const shots = await KL.shots.get(shotKey(x.id)); x.tracks ? importer(shots.length ? { ...x, shots } : x) : photo({ id: x.id, title: x.title, shots }); });
+    $$('[data-del]').forEach(b => twice(b, 'Wirklich löschen?', () => remove([b.dataset.del])));
+    if ($('#u-all')) twice($('#u-all'), 'Wirklich alle Stücke löschen?', () => remove(xs.map(x => x.id)));
+  };
+  // Fotografierte Seiten: auslesen oder nur als Bild speichern
+  const photo = d => {
+    d.newId ??= 'own-' + Date.now(); let job = null;
+    main.innerHTML = `<div class="wrap"><h1>${d.id ? 'Stück bearbeiten' : 'Fotografierte Noten'}</h1><div class="form"><label>Titel<input id="u-title" value="${esc(d.title)}" maxlength="80" placeholder="Name des Stücks"></label></div>
+      <div class="shots edit" id="u-shots"></div><div class="row" id="u-act"><label class="btn pick">Weitere Seite<input type="file" accept="image/*" ${touch ? 'capture="environment"' : 'multiple'}></label></div>
+      <p class="soft" id="u-wait" role="status"></p><p class="err" id="i-err" role="alert"></p>
+      <div class="row">${KL.photo.ready ? '<button class="main" id="u-read">Noten auslesen</button>' : ''}<button id="u-save" class="${KL.photo.ready ? '' : 'main'}">${KL.photo.ready ? 'Nur als Foto speichern' : 'Speichern'}</button><button id="u-no">Abbrechen</button></div>
+      <p class="soft" style="margin-top:14px;max-width:68ch">${KL.photo.ready ? 'Ausgelesene Noten kann die App beim Üben prüfen. Als Foto gespeichert zeigt sie die Seite nur an.' : 'Die App zeigt die Seite beim Üben an. Prüfen kann sie nur Noten aus einer PDF-, MusicXML- oder MIDI-Datei.'}</p></div>`;
+    const err = t => { if ($('#i-err')) $('#i-err').textContent = t; }, draw = () => { pictures($('#u-shots'), d.shots); $$('#u-shots img').forEach((m, i) => { const f = document.createElement('figure'), b = document.createElement('button'); m.replaceWith(f); b.textContent = `Seite ${i + 1} entfernen`; b.onclick = () => { if (!job) { d.shots.splice(i, 1); draw(); } }; f.append(m, b); }); $('#u-save').disabled = !d.shots.length; if ($('#u-read')) $('#u-read').disabled = !d.shots.length; };
+    const title = () => $('#u-title').value.trim(); draw(); main.scrollTop = 0;
+    $('#u-act input').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; err(''); try { for (const f of fs) d.shots.push(await KL.shots.shrink(f)); if ($('#u-shots')) draw(); } catch (x) { err(x.user ? x.message : 'Dieses Bild liess sich nicht lesen.'); } };
+    $('#u-no').onclick = () => { job?.abort(); manage(); };
+    $('#u-save').onclick = async () => {
+      job?.abort(); const x = { id: d.id || d.newId, title: title() || 'Stück vom ' + new Date().toLocaleDateString('de-CH'), photos: d.shots.length };
+      if (!await KL.shots.put(shotKey(x.id), d.shots)) return err('Das Foto liess sich nicht speichern. Vielleicht ist der Speicher des Geräts voll oder es ist ein privates Fenster.');
+      S.own = d.id ? S.own.map(o => o.id === x.id ? x : o) : [...S.own, x]; save(); manage(`„${x.title}“ ist gespeichert.`);
+    };
+    if ($('#u-read')) $('#u-read').onclick = async () => {
+      const me = job = new AbortController(), b = $('#u-read'); b.disabled = true; err('');
+      try {
+        const r = await KL.photo.read(d.shots, t => { if (job === me && $('#u-wait')) $('#u-wait').textContent = t; }, me.signal); if (job !== me || !$('#u-read')) return;
+        importer({ ...r, title: title() || r.title || 'Mein Stück', shots: d.shots, photos: d.shots.length, newId: d.newId, ...(d.id && { id: d.id }) });
+      } catch (e) { if (job === me && $('#u-read')) { err((e.user ? e.message : 'Die Noten liessen sich nicht auslesen.') + ' Du kannst die Seite trotzdem als Foto speichern.'); $('#u-wait').textContent = ''; b.disabled = false; } }
+      if (job === me) job = null;
+    };
+  };
+  addEventListener('hashchange', () => KL.photo.stop());
+  const showShots = async piece => { const d = $('#fotos'); d.innerHTML = `<div class="shots"></div><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="main">Schliessen</button></div>`; $('button', d).onclick = () => d.close(); d.showModal(); pictures($('.shots', d), await KL.shots.get(shotKey(piece.id))); };
+  // Üben ab Foto: Noten anzeigen und Zeit zählen, ohne Prüfung
+  const sheet = async piece => {
+    setPreview(null); const el = document.createElement('div'); el.className = 'practice foto'; main.replaceChildren(el); $$('#nav a').forEach(a => a.classList.remove('on'));
+    el.innerHTML = `<div class="bar"><button id="back" class="sq ic i-back" title="Zurück">Zurück</button><div class="grow"><h2>${esc(piece.title)}</h2></div></div><div></div><div class="sheet"><div class="shots"></div></div>`; $('#back').onclick = () => route();
+    P = { on() {}, off() {}, toggle() {}, redraw() {}, halt() {}, tick() { if (document.hidden || Date.now() - lastInput > 9e4) return; S.log[day()] = (S.log[day()] || 0) + 1; practised(piece.id); if (S.log[day()] % 5 === 0) save(); }, destroy() { awake(false); P = null; save(); } };
+    lastInput = Date.now(); awake(true); const pages = await KL.shots.get(shotKey(piece.id)); if (el.isConnected) pictures($('.shots', el), pages);
+  };
+  const minutes = () => {
+    const days = Array.from({ length: 14 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - 13 + i); return d; }), mon = new Date(); mon.setDate(mon.getDate() - (mon.getDay() + 6) % 7);
+    const wk = Object.entries(S.log).filter(([d]) => d >= day(mon)), top = Math.max(30 * 60, ...days.map(d => S.log[day(d)] || 0)), xs = own();
+    main.innerHTML = `<div class="wrap"><h1>Fortschritt</h1><div class="stats"><div><b>${Math.round(wk.reduce((a, x) => a + x[1], 0) / 60)} min</b>diese Woche</div><div><b>${wk.filter(x => x[1] >= 300).length}</b>Übungstage diese Woche</div><div><b>${xs.length}</b>${xs.length === 1 ? 'aktuelles Stück' : 'aktuelle Stücke'}</div></div>
+      <h2>Minuten pro Tag, letzte zwei Wochen</h2><div class="week">${days.map(d => { const s = S.log[day(d)] || 0; return `<div>${s >= 30 ? Math.max(1, Math.round(s / 60)) : ''}<i class="${s ? '' : 'nil'}" style="height:${s / top * 100}px"></i>${d.getDate()}.</div>`; }).join('')}</div>
+      ${xs.length ? `<h2 style="margin-bottom:12px">Aktuelle Stücke</h2>${rows(xs, i => { const l = (S.prog[i.id]?.runs || []).at(-1); return `<span class="soft">${l ? `Zuletzt ${l.s} % richtig` : ''}</span>`; })}` : ''}</div>`;
   };
 
   // Bildschirm anlassen: Spielen am Klavier zählt für das Gerät nicht als Eingabe
@@ -1990,9 +2110,10 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
   // ---------- Üben ----------
   const practice = (piece, { lesson: inLesson = false, cfg } = {}) => {
     P?.destroy(); setPreview(null); audio.start().catch(() => {}); MI.state === 'idle' && MI.connect();
+    if (piece.sheet) return sheet(piece);
     const n = piece.bars.length, isRead = piece.cat === 'read';
     const st = isRead ? 4 : Math.min(stageFor(piece, stageOf(piece.id)), 5);
-    const c = cfg || { stage: st, hands: STAGES[st].hands, mode: STAGES[st].mode, speed: STAGES[st].speed, from: 0, to: n - 1 };
+    const c = cfg || (U ? free(piece, n) : null) || { stage: st, hands: STAGES[st].hands, mode: STAGES[st].mode, speed: STAGES[st].speed, from: 0, to: n - 1 };
     const all = flatten(piece), ST = starts(piece); let view, notes, run = null, timer, raf, demo = false, dead = false, fails = 0;
     const ms = all.map(x => x.midi), lo = Math.min(36, ...ms), hi = Math.max(84, ...ms); setKeys(lo < 36 ? Math.max(21, lo - lo % 12) : 36, hi > 84 ? Math.min(108, Math.ceil(hi / 12) * 12) : 84);
     const el = document.createElement('div'); el.className = 'practice'; main.replaceChildren(el);
@@ -2003,7 +2124,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
     const L = inLesson ? lesson() : null, block = L?.blocks[L.i];
 
     const chrome = () => {
-      el.innerHTML = `<div class="bar"><button id="back" class="sq ic i-back" title="Zurück">Zurück</button><div class="grow"><h2>${esc(piece.title)}${piece.sub ? `<span>, ${esc(piece.sub)}</span>` : ''}</h2>${L ? '<span id="clock" class="soft"></span>' : ''}<span id="msg" aria-live="polite"></span><span id="hint" class="soft">${esc(piece.hint || '')}</span></div><button id="more" aria-expanded="false" aria-controls="opts">Optionen</button><button id="demo" class="ic i-ear">Vorspielen</button><button id="run" class="main ic"></button>${L ? `<button id="next">${L.i + 1 < L.blocks.length ? 'Nächster Baustein' : 'Lektion beenden'}</button>` : ''}</div>
+      el.innerHTML = `<div class="bar"><button id="back" class="sq ic i-back" title="Zurück">Zurück</button><div class="grow"><h2>${esc(piece.title)}${piece.sub ? `<span>, ${esc(piece.sub)}</span>` : ''}</h2>${L ? '<span id="clock" class="soft"></span>' : ''}<span id="msg" aria-live="polite"></span><span id="hint" class="soft">${esc(piece.hint || '')}</span></div>${piece.def?.photos ? '<button id="shot">Foto</button>' : ''}<button id="more" aria-expanded="false" aria-controls="opts">Optionen</button><button id="demo" class="ic i-ear">Vorspielen</button><button id="run" class="main ic"></button>${L ? `<button id="next">${L.i + 1 < L.blocks.length ? 'Nächster Baustein' : 'Lektion beenden'}</button>` : ''}</div>
         <div class="bar opts" id="opts"><span class="seg" role="group" aria-label="Hände">${[['r', 'Rechts'], ['l', 'Links'], ['rl', 'Beide']].map(([k, t]) => `<button data-h="${k}" class="${c.hands === k ? 'on' : ''}" aria-pressed="${c.hands === k}">${t}</button>`).join('')}</span>
         <span class="seg" role="group" aria-label="Modus">${[['wait', 'App wartet'], ['play', 'Durchspielen']].map(([k, t]) => `<button data-mode="${k}" class="${c.mode === k ? 'on' : ''}" aria-pressed="${c.mode === k}">${t}</button>`).join('')}</span>
         <label>Tempo <select id="spd">${[...new Set([.4, .5, .6, .7, .8, .9, 1, 1.1, c.speed])].sort().map(s => `<option value="${s}" ${s === c.speed ? 'selected' : ''}>${Math.round(piece.tempo * s / KL.pulse(piece.bars[0]))} (${Math.round(s * 100)} %)</option>`).join('')}</select></label>
@@ -2011,7 +2132,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
         <label>Tastenhilfe <select id="help">${[['auto', 'Automatisch'], ['on', 'Immer'], ['err', 'Nur bei Fehlern'], ['off', 'Aus']].map(([k, t]) => `<option value="${k}" ${S.set.help === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         ${c.mode === 'play' ? `<label><input type="checkbox" id="metro" ${S.set.metro ? 'checked' : ''}>Metronom${R.on ? R.grid(piece, c.from, c.to) ? ' (Klavier)' : ' (App, wegen Taktwechsel)' : ''}</label>${piece.backing || piece.back ? `<label><input type="checkbox" id="mel" ${S.set.melody ? 'checked' : ''}>${piece.back ? 'Übrige Stimmen' : 'Melodie'} mitspielen</label>` : ''}` : ''}</div>
         <div class="sheet"><div id="score"></div><div id="cursor" hidden></div></div><div id="count" aria-hidden="true"></div>`;
-      const set = f => { stop(); f(); c.stage = null; chrome(); draw(); };
+      const set = f => { stop(); f(); c.stage = null; if (U && !cfg?.whole) entry(piece.id).cfg = { hands: c.hands, mode: c.mode, speed: c.speed, from: c.from, to: c.to }; chrome(); draw(); };
       const more = on => { el.classList.toggle('open', on); $('#more').setAttribute('aria-expanded', on); }; more(el.classList.contains('open'));
       $('#more').onclick = () => more(!el.classList.contains('open'));
       $('#back').onclick = () => { route(); }; if (L) $('#next').onclick = () => startBlock(L.i + 1);
@@ -2023,6 +2144,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       $('#help').onchange = e => { S.set.help = e.target.value; save(); show(); };
       if ($('#metro')) $('#metro').onchange = e => { S.set.metro = e.target.checked; save(); };
       if ($('#mel')) $('#mel').onchange = e => { S.set.melody = e.target.checked; save(); };
+      if ($('#shot')) $('#shot').onclick = () => showShots(piece);
       $('#demo').onclick = () => demo ? (stop(), begin()) : playDemo(); $('#run').onclick = () => P.toggle(); clock();
     };
     const msg = t => { const m = $('#msg'); if (m) m.textContent = t; };
@@ -2108,15 +2230,21 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       const uneven = res.mode === 'play' && res.hit ? res.early > res.hit * .25 && res.early > res.late ? 'Du kommst oft zu früh. Atme mit dem Metronom und lass die Töne länger liegen.' : res.late > res.hit * .25 ? `Du kommst im Mittel ${res.median} ms zu spät. Schau in den Noten eine Stelle voraus. Fühlt es sich genau an, gleiche den Zeitversatz in den Einstellungen aus.` : '' : '';
       const nextS = isRead ? null : staged ? stageFor(piece, c.stage + 1) : Math.min(p.stage, 5);
       const B = [];
-      if (isRead) B.push(['Neues Blatt', () => practice(getItem('blatt'), { lesson: inLesson })]);
+      if (U) { // Vorschläge, aber kein vorgegebener Weg
+        const again = ['Nochmal', () => { $('.result')?.remove(); c.mode === 'play' ? startPlay() : begin(); }], whole = cfg?.whole;
+        if (whole) B.push(['Zurück zum ganzen Stück', () => practice(piece, {})]);
+        if (whole && !ok) B.unshift(again); else B.push(again);
+        if (!ok && c.mode === 'play' && c.speed > .45) B.push(['Etwas langsamer', () => { c.speed = Math.round((c.speed - .1) * 10) / 10; chrome(); draw(); }]);
+        if (weak) B.push([`Takte ${weak[0] + 1} und ${weak[1] + 1} üben`, () => practice(piece, { cfg: { stage: null, hands: c.hands, mode: 'wait', speed: c.speed, from: weak[0], to: weak[1], whole: true } })]);
+      } else if (isRead) B.push(['Neues Blatt', () => practice(getItem('blatt'), { lesson: inLesson })]);
       else if (cfg?.back !== undefined && ok) B.push(['Zurück zum ganzen Stück', () => go(cfg.back)]);
       else if (ok && nextS < 6) B.push([staged ? 'Weiter: ' + STAGES[nextS].name : 'Ganzes Stück üben', () => go(nextS)]);
       if (!ok && fails >= 2 && c.mode === 'play' && c.speed > .45) B.push(['Etwas langsamer', () => { c.speed = Math.round((c.speed - .1) * 10) / 10; c.stage = null; chrome(); draw(); }]);
       if (weak && !isRead) B.push([`Takte ${weak[0] + 1} und ${weak[1] + 1} üben`, () => practice(piece, { lesson: inLesson, cfg: { stage: null, hands: c.hands, mode: 'wait', speed: c.speed, from: weak[0], to: weak[1], back: c.stage ?? cfg?.back ?? Math.min(p.stage, 5) } })]);
-      B.push(['Nochmal', () => { $('.result')?.remove(); c.mode === 'play' ? startPlay() : begin(); }]);
+      if (!U) B.push(['Nochmal', () => { $('.result')?.remove(); c.mode === 'play' ? startPlay() : begin(); }]);
       if (L && block.sec >= block.min * 60) B.unshift([L.i + 1 < L.blocks.length ? 'Nächster Baustein' : 'Lektion beenden', () => startBlock(L.i + 1)]);
       const r = document.createElement('section'); r.className = 'result'; r.setAttribute('aria-label', 'Auswertung');
-      r.innerHTML = `<b>${res.score} %</b><div><h2>${ok ? staged && !isRead && nextS >= 6 ? 'Stück geschafft' : 'Das sitzt' : res.score >= 60 ? 'Fast, ab 85 % geht es weiter' : 'Das braucht noch etwas Zeit'}</h2><p>${facts.join(', ')}.${uneven ? ' ' + uneven : ''}</p><div class="heat" role="img" aria-label="Fehler pro Takt">${Array.from({ length: c.to - c.from + 1 }, (_, i) => { const x = res.bars[c.from + i], q = x ? x.bad / x.total : 0; return `<i class="${q >= .4 ? 'x' : q > 0 ? 'm' : ''}">${c.from + i + 1}</i>`; }).join('')}</div></div><div class="row">${B.map((b, i) => `<button class="${i ? '' : 'main'}">${b[0]}</button>`).join('')}</div>`;
+      r.innerHTML = `<b>${res.score} %</b><div><h2>${ok ? staged && !isRead && nextS >= 6 ? 'Stück geschafft' : 'Das sitzt' : res.score >= 60 ? U ? 'Schon fast' : 'Fast, ab 85 % geht es weiter' : 'Das braucht noch etwas Zeit'}</h2><p>${facts.join(', ')}.${uneven ? ' ' + uneven : ''}</p><div class="heat" role="img" aria-label="Fehler pro Takt">${Array.from({ length: c.to - c.from + 1 }, (_, i) => { const x = res.bars[c.from + i], q = x ? x.bad / x.total : 0; return `<i class="${q >= .4 ? 'x' : q > 0 ? 'm' : ''}">${c.from + i + 1}</i>`; }).join('')}</div></div><div class="row">${B.map((b, i) => `<button class="${i ? '' : 'main'}">${b[0]}</button>`).join('')}</div>`;
       el.append(r); $$('.row button', r).forEach((b, i) => b.onclick = B[i][1]); $('.row button', r).focus();
     };
 
@@ -2138,7 +2266,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       toggle() { if (!view || !notes?.length) return; if (c.mode === 'wait') begin(); else if (run && !demo) begin(); else startPlay(); },
       redraw(all) { if (all) chrome(); draw(); },
       halt() { stop(); },
-      tick() { if (document.hidden || Date.now() - lastInput > 9e4) return; S.log[day()] = (S.log[day()] || 0) + 1; if (block) { block.sec++; clock(); } if (S.log[day()] % 5 === 0) save(); },
+      tick() { if (document.hidden || Date.now() - lastInput > 9e4) return; S.log[day()] = (S.log[day()] || 0) + 1; if (block) { block.sec++; clock(); } if (U) practised(piece.id); if (S.log[day()] % 5 === 0) save(); },
       destroy() { stop(); setKeys(36, 84); awake(false); dead = true; P = null; save(); }
     };
     lastInput = Date.now(); awake(true); chrome(); draw();
@@ -2148,7 +2276,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
   KL._w = innerWidth;
 
   // ---------- Navigation ----------
-  const VIEWS = { heute: home, stuecke: library, eigene: () => editor(), fortschritt: progress };
+  const VIEWS = U ? { heute: home, eigene: () => editor(), fortschritt: progress } : { heute: home, stuecke: library, eigene: () => editor(), fortschritt: progress };
   const route = () => { P?.destroy(); setPreview(null); resetKeys(); const v = location.hash.slice(1) in VIEWS ? location.hash.slice(1) : 'heute'; $$('#nav a').forEach(a => a.classList.toggle('on', a.hash === '#' + v)); VIEWS[v](); main.scrollTop = 0; };
   addEventListener('hashchange', route);
   $('#nav').addEventListener('click', e => { if (e.target.hash === location.hash) route(); });
