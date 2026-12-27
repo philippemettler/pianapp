@@ -153,7 +153,7 @@
       });
     });
     const by = kids(kid(score, 'identification'), 'creator');
-    if (photo) ms.forEach((m, i) => { const [a, b] = (m.sig || '4/4').split('/').map(Number), full = a * 4 / b * Q; if (m.max !== full && !(i === 0 && m.max < full) && !(i === N - 1 && m.max < full) || kids(parts[0], 'measure')[i]?.bad) m.doubt = true; });
+    if (photo) ms.forEach((m, i) => { const [a, b] = (m.sig || '4/4').split('/').map(Number), full = a * 4 / b * Q; if (m.max !== full && !(i === 0 && m.max < full) && !(i === N - 1 && m.max < full) || parts.some(p => kids(p, 'measure')[i]?.bad)) m.doubt = true; });
     return assemble({ ms, labels, title: val(score, 'work', 'work-title') || val(score, 'movement-title'), by: (by.find(c => c.a.type === 'composer') ?? by[0])?.x.trim() ?? '', tempo, key });
   };
 
@@ -175,13 +175,22 @@
       }
       if (!parts.length) parts.push({ T: 4 * Q, l: [] }); if (evs.length) parts.at(-1).l.push({ m, evs, keep, loose: mi === 0 || mi === ms.length - 1 });
     });
+    // Pro System: Fehlt genau ein Achtel und steht nach einer Viertel ein einzelnes Achtel, war die Viertel punktiert. Fehlt sonst etwas, ist der Takt unsicher
+    const dots = (x, T) => {
+      let short = false; for (const st of new Set(x.evs.map(v => v.st))) {
+        const l = x.evs.filter(v => v.st === st), sum = () => l.reduce((a, v) => a + v.d, 0), i = l.findIndex((v, i) => v.d === Q / 2 && !v.rest && l[i - 1]?.d === Q && !l[i - 1].rest);
+        if (sum() === T - Q / 2 && i > 0 && l.filter(v => v.d === Q / 2).length === 1) l[i - 1].d = Q * 1.5; if (!x.loose && sum() < T) short = true;
+      }
+      return short;
+    };
     const solve = (x, T) => { x.evs.forEach(v => { if (v.rest) v.d = Math.min(v.d0 ??= v.d, T); }); return KL.omr.solve(x.evs, T, x.loose); };
     for (const p of parts) {
       const cand = new Map([[p.T, 1]]); for (const x of p.l) { const L = solve(x, p.T).len; if (L >= Q) cand.set(L, (cand.get(L) || 0) + 1); }
       let best = null; for (const [T] of [...cand].filter(([T]) => !p.bt || T * p.bt / 4 / Q % 1 === 0).sort((a, b) => b[1] - a[1]).slice(0, 4)) { const r = p.l.map(x => solve(x, T)), cost = r.reduce((a, y) => a + Math.min(3, y.cost), 0); if (!best || cost < best.cost - 1e-6) best = { T, cost }; }
       if (!best) continue; if (p.time) kid(p.time, 'beats').x = String(best.T * p.bt / 4 / Q);
       for (const x of p.l) {
-        const r = solve(x, best.T), { m } = x; let now = 0; m.bad = r.cost > 1.2; m.c = [node('attributes', el('divisions', Q)), ...x.keep];
+        const short = dots(x, best.T);
+        const r = solve(x, best.T), { m } = x; let now = 0; m.bad = r.cost > 1.2 || short; m.c = [node('attributes', el('divisions', Q)), ...x.keep];
         for (const v of x.evs) { const t = r.time.get(v); if (t !== now) m.c.push(node(t > now ? 'forward' : 'backup', el('duration', Math.abs(t - now)))); v.n.forEach(n => { n.c = n.c.map(c => c.t === 'duration' ? el('duration', v.d) : c); m.c.push(n); }); now = t + v.d; }
       }
     }
