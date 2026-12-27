@@ -118,6 +118,7 @@ header strong b{font-weight:400}@media(max-width:480px){header strong b{display:
 #k-act [aria-pressed=true]{background:var(--accent);color:#fff}
 .cut{position:relative;width:fit-content;margin:0 auto;overflow:hidden;border-radius:8px;touch-action:none;user-select:none}.cut img{display:block;max-width:100%;max-height:62vh;pointer-events:none}.rahmen{position:absolute;outline:2000px solid #14171f8c;border:2px solid #fff;cursor:move;touch-action:none}.rahmen i{position:absolute;width:44px;height:44px}.rahmen i::after{content:"";position:absolute;inset:12px;border-radius:50%;background:var(--accent);border:2px solid #fff}
 .rahmen [data-k=lo]{left:-22px;top:-22px;cursor:nwse-resize}.rahmen [data-k=ro]{right:-22px;top:-22px;cursor:nesw-resize}.rahmen [data-k=lu]{left:-22px;bottom:-22px;cursor:nesw-resize}.rahmen [data-k=ru]{right:-22px;bottom:-22px;cursor:nwse-resize}
+.ring{fill:#ffb02040;stroke:#ffb020;stroke-width:3}#i-fix:not(:empty){position:sticky;bottom:0;background:var(--paper);border-radius:16px;padding:12px;margin-top:12px;box-shadow:var(--card)}
 .players{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 26px}.players button{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:600;padding:8px 22px 8px 8px;border-radius:99px}.players button[aria-pressed=true]{background:var(--accent);color:#fff}.players i{font-style:normal;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#e4e8f0;color:var(--ink)}
 .foto .shots{padding:12px 0}.foto .shots img{max-width:min(100%,1100px)}body:has(.practice.foto) #kb{display:none}#fotos{width:min(1000px,96vw)}
 #more{display:none}
@@ -1675,7 +1676,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       const systems = []; let cur = null, w = 0;
       for (const i of idx) { const n = len(i) * perBeat; if (!cur || w + n > free) { systems.push(cur = []); w = 0; } cur.push(i); w += n; }
       const r = new Renderer(box, Renderer.Backends.SVG); r.resize(W, systems.length * H + 10);
-      const ctx = r.getContext(), svg = box.querySelector('svg'), els = new Map(), lines = [], ties = [], open = new Map();
+      const ctx = r.getContext(), svg = box.querySelector('svg'), els = new Map(), lines = [], ties = [], heads = [], open = new Map();
       const text = (s, x, y, cls) => { const t = document.createElementNS('http://www.w3.org/2000/svg', 'text'); t.textContent = s; t.setAttribute('x', x); t.setAttribute('y', y); t.setAttribute('class', cls); svg.append(t); return t; };
       systems.forEach((bars, si) => {
         const y = si * H, t0 = st[bars[0]], beats = st[bars.at(-1) + 1] - t0;
@@ -1699,7 +1700,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
             ns.forEach((n, idx) => {
               const e = bar[v][idx]; if (e.hide) { t += e.d; return; } const el = n.getSVGElement(), nx = xAt(t);
               e.n.forEach((name, k) => { const key = h + KL.midi(name), o = open.get(key); if (e.tie?.[k] && o) ties.push({ h, a: o, b: { n, k, si } }); open.set(key, { n, k, si }); });
-              if (e.n.length) els.set(v + i + ':' + idx, el);
+              if (e.n.length) { els.set(v + i + ':' + idx, el); n.getYs().forEach((hy, k) => heads.push({ vo: v, bar: i, idx, k, x: nx, y: hy })); }
               if (!hands.includes(h)) el?.classList.add('dim');
               if (fingers && e.f && hands.includes(h) && prev !== e.n.join()) {
                 const bb = n.getBoundingBox(), up = bar[h + '2'] ? v === h : h === 'r';
@@ -1719,6 +1720,9 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       }
       return {
         el: n => els.get((n.vo || n.hand) + n.bar + ':' + n.idx),
+        // Notenkopf an einer Stelle des Notenbilds, für das Antippen
+        head: (x, y) => { let best = null, d = 22; for (const h of heads) { const q = Math.hypot((h.x - x) * .8, h.y - y); if (q < d) { d = q; best = h; } } return best; },
+        ring: h => { svg.querySelector('.ring')?.remove(); if (!h) return; const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); c.setAttribute('class', 'ring'); c.setAttribute('cx', h.x); c.setAttribute('cy', h.y); c.setAttribute('r', 11); svg.append(c); },
         clear: () => els.forEach(e => e.classList.remove('now', 'ok', 'bad')),
         pos: t => {
           const s = lines.find(l => t >= l.t0 && t < l.t1) || (t < lines[0].t0 ? lines[0] : lines.at(-1));
@@ -2342,7 +2346,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
     if ($('#k-tint')) $('#k-tint').onchange = e => { k.tint = +e.target.value; go(); };
   };
   const importer = src => {
-    const d = { ...src, roles: [...src.roles], ...(src.kreise && { kreise: structuredClone(src.kreise) }) }, n = KL.imports.barCount(d), num = v => Math.round(+v);
+    const fix = U && !src.kreise, d = { ...src, roles: [...src.roles], ...(src.kreise && { kreise: structuredClone(src.kreise) }) }, n = KL.imports.barCount(d), num = v => Math.round(+v);
     d.fold ??= !/roland|fp-?\d/i.test(deviceKey());
     const roles = [['r', 'Rechte Hand'], ['l', 'Linke Hand'], ['s', 'Auf beide Hände aufteilen'], ['b', 'App spielt mit'], ['', 'Weglassen']];
     const bars = v => Array.from({ length: n }, (_, i) => `<option value="${i}" ${i === v ? 'selected' : ''}>${i + 1}</option>`).join('');
@@ -2352,16 +2356,30 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       <h2>Wer spielt was?</h2><div class="list">${d.tracks.map((t, i) => `<label class="item track"><span><strong>${esc(t.name)}</strong> <span class="soft" data-count>${t.n.length} ${t.n.length === 1 ? 'Ton' : 'Töne'}</span></span><select data-role="${i}">${roles.map(([k, x]) => `<option value="${k}" ${k === d.roles[i] ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`).join('')}</div>
       <label class="check" id="i-foldrow"><input type="checkbox" id="i-fold" ${d.fold ? 'checked' : ''}><span id="i-foldt"></span></label>
       <p class="err" id="i-err" role="alert"></p><div class="row"><button class="main" id="i-go">${U ? 'Speichern' : 'Speichern und üben'}</button><button id="i-no">Abbrechen</button><button id="i-mid">Als MIDI-Datei speichern</button></div>
-      <h2 style="margin-top:30px">Vorschau</h2>${d.pdf ? `<p class="soft" id="i-pdf">Aus dem PDF gelesen. Vergleiche die Vorschau mit deinen Noten.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>${n > d.doubt.length ? ', dort ging der Rhythmus nicht auf' : ''}.` : ''}</p>` : ''}${d.kreise ? '<div id="i-kreise"></div>' : d.shots ? `<p class="soft" id="i-shot">Aus dem Foto gelesen. Vergleiche die Vorschau mit deinen Noten, beim Lesen können Fehler passieren.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).map(Number).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>, dort geht der Rhythmus nicht auf.` : ''}</p><div class="shots" id="i-shots"></div>` : ''}<p class="soft" id="i-info"></p><div id="i-score"></div></div>`;
-    let piece = null;
+      <h2 style="margin-top:30px">Vorschau</h2>${d.pdf ? `<p class="soft" id="i-pdf">Aus dem PDF gelesen. Vergleiche die Vorschau mit deinen Noten.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>${n > d.doubt.length ? ', dort ging der Rhythmus nicht auf' : ''}.` : ''}</p>` : ''}${d.kreise ? '<div id="i-kreise"></div>' : d.shots ? `<p class="soft" id="i-shot">Aus dem Foto gelesen. Vergleiche die Vorschau mit deinen Noten, beim Lesen können Fehler passieren.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).map(Number).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>, dort geht der Rhythmus nicht auf.` : ''}</p><div class="shots" id="i-shots"></div>` : ''}<p class="soft" id="i-info"></p>${fix ? '<p class="soft">Stimmt ein Ton nicht, tippe ihn hier an.</p>' : ''}<div id="i-score"></div>${fix ? '<div class="row" id="i-fix"></div>' : ''}</div>`;
+    let piece = null, view = null, sel = null; const undo = [];
+    // Einzelne Töne berichtigen: Kopf im Notenbild → Ton in der Spur, aus der er stammt
+    const source = h => {
+      const m = KL.midi(piece.bars[h.bar][h.vo][h.idx].n[h.k]), t = KL.starts(piece)[h.bar] + piece.bars[h.bar][h.vo].slice(0, h.idx).reduce((a, e) => a + e.d, 0), f = flatten(piece).find(n => n.midi === m && n.hand === h.vo[0] && n.t <= t + .01 && n.t + n.d > t + .01); if (!f) return null;
+      let from = 0, left = d.from; for (const [len, , c = 1] of d.bars) { const n = Math.min(left, c); from += n * len; left -= n; }
+      let best = null; d.tracks.forEach((tr, ti) => { if ('rls'.includes(d.roles[ti] || '-') && (d.roles[ti] === 's' || d.roles[ti] === f.hand)) tr.n.forEach((n, ni) => { const e = Math.abs(n[1] - from - f.t * 480); if ((d.fold ? (n[0] - m) % 12 === 0 : n[0] === m) && e < 60 && (!best || e < best.e)) best = { ti, ni, e }; }); }); return best;
+    };
+    const change = f => { undo.push(d.tracks); d.tracks = structuredClone(d.tracks); f(d.tracks[sel.at.ti].n, sel.at.ni); d.tracks[sel.at.ti].n.sort((a, b) => a[1] - b[1]); sel = null; show(); };
+    const step = dir => change((l, i) => { const scale = [0, 2, 4, 5, 7, 9, 11].map(x => (x + d.key * 7 + 84) % 12), n = l[i]; let m = n[0] + dir; while (!scale.includes(m % 12)) m += dir; if (m >= 21 && m <= 108) l[i] = [m, n[1], n[2], 0, ...n.slice(4)]; });
+    const bar = () => {
+      const box = $('#i-fix'); if (!box) return; view?.ring(sel?.h); const B = (t, go) => { const b = document.createElement('button'); b.textContent = t; b.onclick = go; return b; };
+      $$('[data-count]').forEach((x, i) => { const c = d.tracks[i].n.length; x.textContent = `${c} ${c === 1 ? 'Ton' : 'Töne'}`; });
+      box.replaceChildren(...(sel ? [B('Höher', () => step(1)), B('Tiefer', () => step(-1)), B('Löschen', () => change((l, i) => l.splice(i, 1)))] : []), ...(undo.length ? [B('Rückgängig', () => { d.tracks = undo.pop(); sel = null; show(); })] : []));
+    };
+    const tap = box => { box.onclick = e => { const q = $('svg', box)?.getBoundingClientRect(); if (!q || !piece) return; const h = view.head(e.clientX - q.left, e.clientY - q.top), at = h && source(h); sel = at ? { h, at } : null; bar(); }; bar(); };
     const show = async () => {
       const out = KL.imports.outside(d); $('#i-foldrow').hidden = !out; $('#i-foldt').textContent = `${out} ${out === 1 ? 'Ton liegt' : 'Töne liegen'} ausserhalb von 49 Tasten. Um Oktaven in den Bereich verschieben.`;
       const none = !d.roles.some((r, i) => 'rls'.includes(r || '-') && d.tracks[i].n.length); piece = none ? null : KL.imported({ ...d });
       if (piece && !flatten(piece).length) piece = null;
       $('#i-err').textContent = piece ? '' : none ? 'Gib mindestens einer Hand eine Stimme.' : 'In diesen Takten haben deine Hände nichts zu spielen.'; $('#i-go').disabled = !piece; $('#i-info').textContent = '';
-      await KL.score.ready; const box = $('#i-score'); if (!box || preview !== show) return; box.replaceChildren(); if (!piece) return;
-      const k = Math.min(8, piece.bars.length); $('#i-info').textContent = `${k < piece.bars.length ? `Die ersten ${k} von ${piece.bars.length} Takten` : 'Alle Takte'}, Stufe ${piece.level}.${d.midi ? ' MIDI enthält keine Noten, nur Tasten und Zeiten. Hände und Notenwerte sind deshalb geschätzt.' : ''}`;
-      KL.score.render(box, piece, { from: 0, to: k - 1, fingers: S.set.fingers });
+      await KL.score.ready; const box = $('#i-score'); if (!box || preview !== show) return; box.replaceChildren(); view = null; if (!piece) { sel = null; if (fix) bar(); return; }
+      const k = Math.min(fix ? 80 : 8, piece.bars.length); $('#i-info').textContent = `${k < piece.bars.length ? `Die ersten ${k} von ${piece.bars.length} Takten` : 'Alle Takte'}, Stufe ${piece.level}.${d.midi ? ' MIDI enthält keine Noten, nur Tasten und Zeiten. Hände und Notenwerte sind deshalb geschätzt.' : ''}`;
+      view = KL.score.render(box, piece, { from: 0, to: k - 1, fingers: S.set.fingers }); if (fix) tap(box);
     };
     setPreview(show); show();
     if (d.kreise) circles($('#i-kreise'), d, () => {
