@@ -21,3 +21,7 @@ test('Kreise: Zweiklang und Dreivierteltakt', () => {
   const { k } = read({}, [[[[0], [2], [4]], [[[1, 5]], [3], [6]], [[7], [5], [3]]]]); const d = C.song(k); A.deepEqual(d.bars, [[1440, '3/4'], [1440, '3/4'], [1440, '3/4']]); A.equal(d.tracks[0].n.filter(n => n[1] === 1440).length, 2);
 });
 test('Kreise: leeres Papier und Text ergeben nichts', () => { A.equal(C.find(draw([], {})).circles, false); A.equal(C.find(draw([[[], []]], {})).circles, false); });
+test('Lage: querliegende Blätter werden erkannt', () => {
+  const m = draw(SONG, { rot: 2, shade: .3 }), q = { data: new Uint8ClampedArray(m.data.length), width: m.height, height: m.width }; for (let y = 0; y < m.height; y++) for (let x = 0; x < m.width; x++) for (let c = 0; c < 4; c++) q.data[(x * q.width + q.width - 1 - y) * 4 + c] = m.data[(y * m.width + x) * 4 + c];
+  const a = C.turn(m); A.equal(a.turn, 0); A.ok(a.box[1] < .19 && a.box[3] > .57 && a.box[3] < .9); A.equal(C.turn(q).turn % 2, 1); A.equal(C.turn(draw([], {})).box, null);
+});
