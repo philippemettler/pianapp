@@ -42,3 +42,8 @@ test('Durchspielen: Treffer, zu spät, falsch, ausgelassen', () => {
 test('Lektion hat die volle Dauer und gültige Stücke', () => {
   for (const m of [15, 30, 45]) { const l = K.makeLesson(m, K.items, [], {}, Date.now()); A.equal(l.reduce((a, b) => a + b.min, 0), m); l.forEach(b => A.ok(b.id === 'blatt' || K.items.find(i => i.id === b.id))); }
 });
+test('Temposteigerung: langsam beginnen, in Zehnerschritten bis zum Ziel', () => {
+  const run = (stage, goal) => { const r = [K.rampStart(stage, goal)]; for (let v; (v = K.rampNext(r.at(-1), goal)); ) r.push(v); return r; };
+  A.deepEqual(run(0, 1), [.6, .7, .8, .9, 1]); A.deepEqual(run(4, 1), [.6, .7, .8, .9, 1]); A.deepEqual(run(5, 1), [.8, .9, 1]); A.deepEqual(run(6, 1.2), [.8, .9, 1, 1.1, 1.2]); A.deepEqual(run(6, .6), [.4, .5, .6]);
+  A.equal(K.rampNext(1.1, 1), null); A.deepEqual([.6, .7, .8, .9, 1, 1.1].map(K.stageAt), [3, null, 4, null, 5, null]);
+});
