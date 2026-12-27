@@ -109,6 +109,7 @@ header strong b{font-weight:400}@media(max-width:480px){header strong b{display:
 .block.piece{grid-template-columns:minmax(0,1fr) auto;min-height:0;padding:16px 20px}.empty{background:#fff;border-radius:20px;box-shadow:var(--card);padding:26px;display:grid;gap:12px;justify-items:start}.empty p{max-width:52ch}
 .pick{position:relative;cursor:pointer}.pick input{position:absolute;width:1px;height:1px;min-height:0;padding:0;opacity:0}
 .shots{display:grid;gap:14px;justify-items:center}.shots img{display:block;max-width:100%;border-radius:8px}.shots.edit{grid-template-columns:repeat(auto-fill,minmax(130px,220px));justify-content:start;align-items:start;margin:0 0 18px}.shots figure{margin:0;display:grid;gap:8px;justify-items:start}#i-shots{max-height:60vh;overflow:auto;margin-top:12px;border:1px solid var(--line);border-radius:20px;background:#fff;padding:12px}
+#u-wait,#u-wait+.err{margin:12px 0}#u-wait:empty,#u-wait+.err:empty{margin:0 0 10px}
 .foto .shots{padding:12px 0}.foto .shots img{max-width:min(100%,1100px)}body:has(.practice.foto) #kb{display:none}#fotos{width:min(1000px,96vw)}
 #more{display:none}
 @media(max-width:1000px){header strong{margin-right:6px}header strong span{display:none}.gate header strong span{display:inline}}
@@ -1059,7 +1060,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
     if (chordHits < 3) ms.forEach(m => { m.chords = []; }); ms.forEach(m => { for (const l of Object.values(m.tracks)) l.sort((a, b) => a.n[1] - b.n[1]); });
     return { ms, labels, title: meta.title, by: meta.by, tempo, key: firstKey ?? 0 };
   };
-  Object.assign(globalThis.KL ??= {}, { omr: { score, layout } });
+  Object.assign(globalThis.KL ??= {}, { omr: { score, layout, solve } });
 })();
 
 // pdf.js erst laden, wenn jemand ein PDF öffnet: liegt gepackt in der Seite, damit es auch offline geht
@@ -1179,8 +1180,8 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
     return out;
   };
 
-  const readXml = s => {
-    const root = parseXml(s), score = kid(root, 'score-partwise');
+  const readXml = (s, photo) => {
+    const root = photo ? join(s.map(parseXml)) : parseXml(s), score = kid(root, 'score-partwise');
     if (!score) fail(kid(root, 'score-timewise') ? 'Diese MusicXML-Datei ist taktweise statt stimmenweise aufgebaut. Exportiere sie als „partwise“.' : 'Das ist keine MusicXML-Datei.');
     const names = Object.fromEntries(kids(kid(score, 'part-list'), 'score-part').map(p => [p.a.id, val(p, 'part-name')])), parts = kids(score, 'part');
     const N = Math.max(0, ...parts.map(p => kids(p, 'measure').length)), ms = Array.from({ length: N }, () => ({ len: 0, tracks: {}, chords: [] })), labels = new Map(); let tempo = 0, key = null, count = 0;
@@ -1205,7 +1206,8 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
             const l = val(p, 'step').toLowerCase(), al = Math.round(+val(p, 'alter') || 0), oct = +val(p, 'octave'), i7 = LETTERS.indexOf(l); if (i7 < 0 || !Number.isFinite(oct)) fail(BROKEN);
             const midi = [0, 2, 4, 5, 7, 9, 11][i7] + al + (oct + 1) * 12 + shift, staff = Math.max(1, Math.min(staves, +val(e, 'staff') || 1)), id = pi * 10 + staff;
             if (!labels.has(id)) labels.set(id, { pi, staff, name: names[part.a.id] || `Stimme ${pi + 1}` });
-            const ties = kids(e, 'tie').map(x => x.a.type), fin = +(deep(e, 'fingering')[0]?.x.trim()) || 0;
+            const ties = (photo ? ['tie', 'tied', 'slur'].flatMap(t => deep(e, t)) : kids(e, 'tie')).map(x => x.a.type), // Der Fotoleser verwechselt Halte- und Bindebogen; assemble verbindet nur gleiche Töne ohne Lücke
+              fin = +(deep(e, 'fingering')[0]?.x.trim()) || 0;
             (M.tracks[id] ||= []).push({ n: [midi, at, d, shift || Math.abs(al) > 2 ? 0 : l + acc(al) + oct, +val(e, 'voice') || 1, fin >= 1 && fin <= 5 ? fin : 0], stop: ties.includes('stop'), start: ties.includes('start') });
           } else if (e.t === 'harmony' && !M.chords.some(c => c[0] === pos && c[2] !== pi)) {
             const r = kid(e, 'root'), k = kid(e, 'kind'), b = kid(e, 'bass'); if (!r || k?.x.trim() === 'none') continue;
@@ -1226,7 +1228,49 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       });
     });
     const by = kids(kid(score, 'identification'), 'creator');
+    if (photo) ms.forEach((m, i) => { const [a, b] = (m.sig || '4/4').split('/').map(Number), full = a * 4 / b * Q; if (m.max !== full && !(i === 0 && m.max < full) && !(i === N - 1 && m.max < full) || kids(parts[0], 'measure')[i]?.bad) m.doubt = true; });
     return assemble({ ms, labels, title: val(score, 'work', 'work-title') || val(score, 'movement-title'), by: (by.find(c => c.a.type === 'composer') ?? by[0])?.x.trim() ?? '', tempo, key });
+  };
+
+  // Der Fotoleser nennt Noten Spalte für Spalte von links nach rechts mit richtigen Werten, verschiebt aber die Zeiten, wenn die Hände verschieden lange Noten haben.
+  // Aus diesen Zeiten rechnet er auch die Zahl der Schläge pro Takt aus. Deshalb zählen hier nur Spalte, System, Dauer und der Nenner der Taktart;
+  // die Zeiten bestimmt dasselbe Verfahren wie beim PDF, und als Taktlänge gilt die, bei der die meisten Takte aufgehen.
+  const retime = ms => {
+    const el = (t, x) => ({ t, a: {}, c: [], x: String(x) }), node = (t, ...c) => ({ t, a: {}, c, x: '' }), parts = []; let div = 1;
+    ms.forEach((m, mi) => {
+      const evs = [], keep = []; let pos = 0, col = 0, at = null, e = null;
+      for (const c of m.c) {
+        if (c.t === 'attributes') { div = +val(c, 'divisions') || div; const time = kid(c, 'time'), bt = +val(time, 'beat-type'); if (bt > 0) parts.push({ time, bt, T: (+val(time, 'beats') || 4) * 4 / bt * Q, l: [] }); keep.push({ ...c, c: c.c.filter(x => x.t !== 'divisions') }); }
+        else if (c.t === 'backup') pos -= +val(c, 'duration') || 0; else if (c.t === 'forward') pos += +val(c, 'duration') || 0;
+        else if (c.t !== 'note') keep.push(c); else if (kid(c, 'grace') || kid(c, 'cue')) continue;
+        else {
+          const d = +val(c, 'duration') || 0; if (kid(c, 'chord') && e) { e.n.push(c); continue; }
+          if (at === null || Math.abs(pos - at) > 1e-6) { col++; at = pos; } evs.push(e = { x: col * 10, st: +val(c, 'staff') || 1, d: Math.round(d * Q / div), rest: !!kid(c, 'rest'), n: [c] }); pos += d;
+        }
+      }
+      if (!parts.length) parts.push({ T: 4 * Q, l: [] }); if (evs.length) parts.at(-1).l.push({ m, evs, keep, loose: mi === 0 || mi === ms.length - 1 });
+    });
+    const solve = (x, T) => { x.evs.forEach(v => { if (v.rest) v.d = Math.min(v.d0 ??= v.d, T); }); return KL.omr.solve(x.evs, T, x.loose); };
+    for (const p of parts) {
+      const cand = new Map([[p.T, 1]]); for (const x of p.l) { const L = solve(x, p.T).len; if (L >= Q) cand.set(L, (cand.get(L) || 0) + 1); }
+      let best = null; for (const [T] of [...cand].filter(([T]) => !p.bt || T * p.bt / 4 / Q % 1 === 0).sort((a, b) => b[1] - a[1]).slice(0, 4)) { const r = p.l.map(x => solve(x, T)), cost = r.reduce((a, y) => a + Math.min(3, y.cost), 0); if (!best || cost < best.cost - 1e-6) best = { T, cost }; }
+      if (!best) continue; if (p.time) kid(p.time, 'beats').x = String(best.T * p.bt / 4 / Q);
+      for (const x of p.l) {
+        const r = solve(x, best.T), { m } = x; let now = 0; m.bad = r.cost > 1.2; m.c = [node('attributes', el('divisions', Q)), ...x.keep];
+        for (const v of x.evs) { const t = r.time.get(v); if (t !== now) m.c.push(node(t > now ? 'forward' : 'backup', el('duration', Math.abs(t - now)))); v.n.forEach(n => { n.c = n.c.map(c => c.t === 'duration' ? el('duration', v.d) : c); m.c.push(n); }); now = t + v.d; }
+      }
+    }
+  };
+
+  // Seiten vom Fotoleser aneinanderhängen. Er nennt die Zahl der Systeme nicht, und hat eine Seite weniger Stimmen, zählt von unten.
+  const join = roots => {
+    const all = roots.map(r => kids(kid(r, 'score-partwise'), 'part')), base = all.reduce((a, p) => Math.max(a, p.length), 0), first = all.findIndex(p => p.length === base), out = all[first];
+    const pages = all.map(p => ({ off: base - p.length, n: Math.max(0, ...p.map(x => kids(x, 'measure').length)), p })), rows = out.map((_, i) => pages.flatMap(({ off, n, p }) => { const m = p[i - off] ? kids(p[i - off], 'measure') : []; return [...m, ...Array.from({ length: n - m.length }, () => ({ t: 'measure', a: {}, c: [], x: '' }))]; }));
+    out.forEach((p, i) => {
+      retime(rows[i]); const staves = Math.max(1, ...rows[i].flatMap(m => kids(m, 'note')).map(n => +val(n, 'staff') || 1)); p.c = rows[i];
+      if (rows[i][0]) rows[i][0].c.unshift({ t: 'attributes', a: {}, x: '', c: [{ t: 'staves', a: {}, c: [], x: String(staves) }] });
+    });
+    return roots[first];
   };
 
   // Takte in Spielreihenfolge zu Spuren zusammensetzen
@@ -1295,6 +1339,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
   };
 
   const barList = d => { const out = []; let t = 0; for (const [len, sig, c = 1] of d.bars) for (let i = 0; i < c; i++) { out.push({ t, len, sig }); t += len; } return out; };
+  const readPhotos = xmls => { try { return finish(readXml(xmls, true)); } catch (e) { if (e.user) throw e; fail('Auf dem Foto habe ich keine Klaviernoten gefunden.'); } };
   const read = async (u8, file = '', onpage) => {
     if (u8.length > 2e7) fail(TOO_BIG);
     let d; const head = String.fromCharCode(...u8.subarray(0, 4)), pdf = text(u8.subarray(0, 1024)).includes('%PDF-');
@@ -1307,6 +1352,9 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       } else if (pdf) d = await readPdf(u8, onpage);
       else { const s = xmlText(u8); if (!s.trimStart().startsWith('<')) fail('Diese Datei kenne ich nicht. Es gehen MIDI (.mid) und MusicXML (.musicxml, .xml, .mxl) und PDF-Noten.'); d = readXml(s.trim()); }
     } catch (e) { if (e.user) throw e; fail(BROKEN); }
+    return finish(d, file);
+  };
+  const finish = (d, file = '') => {
     d.title = (d.title || file.replace(/\.[^.]+$/, '').replace(/_+/g, ' ')).trim().slice(0, 80) || 'Mein Song'; d.by = d.by.slice(0, 80);
     d.tempo = Math.round(Math.min(240, Math.max(30, d.tempo))); d.roles = guessRoles(d);
     for (const t of d.tracks) { t.name = t.name.slice(0, 60); delete t.piano; delete t.part; t.n = t.n.map(n => { n = [...n]; while (n.length > 3 && !n.at(-1)) n.pop(); return n; }); }
@@ -1450,7 +1498,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
     const tracks = d.tracks.map((t, i) => { const ch = i % 15 + (i % 15 > 8); return chunk([[0, 0, [255, 3, ...str(t.name)]], ...t.n.flatMap(([m, on, len]) => [[Math.round(on), 2, [0x90 | ch, m, 80]], [Math.round(on + len), 1, [0x80 | ch, m, 0]]])]); });
     return Uint8Array.from([77, 84, 104, 100, 0, 0, 0, 6, 0, 1, ...num(tracks.length + 1, 2), ...num(Q, 2)].concat(chunk(head), ...tracks));
   };
-  Object.assign(KL, { imports: { read, outside, barCount, toMidi }, imported });
+  Object.assign(KL, { imports: { read, readPhotos, outside, barCount, toMidi }, imported });
 })();
 
 // Klavierklang (Samples), Metronom und gemeinsame Uhr für Ton und MIDI.
@@ -1705,8 +1753,43 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
   KL.shots = { get, put, del, drop, shrink };
 })();
 
-// Noten aus Fotos lesen. Noch ohne Leser: Fotos werden nur angezeigt.
-(() => { KL.photo = { ready: false, credit: '', read: async () => { throw new Error('kein Leser'); }, stop() {} }; })();
+// Noten aus Fotos lesen, nur in der Webversion für den Unterricht. Die Arbeit macht ein eigenständiges Programm in docs/unterricht/notenleser/
+// (homr-ts, unverändert), das im Hintergrund auf dem Gerät läuft. Hier steht nur der Aufruf; das Ergebnis ist MusicXML pro Seite.
+(() => {
+  const BASE = 'notenleser/', MB = 158; // Grösse der drei Modelle
+  const ready = !!(window.UNTERRICHT && window.PWA && window.Worker && window.WebAssembly && window.caches), fail = m => { throw Object.assign(new Error(m), { user: true }); };
+  let stop = () => {};
+  const loaded = async () => { try { return (await caches.keys()).some(k => k.startsWith('beatscribe-homr-models')); } catch { return false; } };
+  const read = async (pages, say, signal) => {
+    stop(); const url = new URL(BASE, location.href).href, w = new Worker(BASE + 'homr-ts.worker.js', { type: 'module' }); let onmsg = () => {}, no;
+    const broken = new Promise((_, n) => { no = n; }); broken.catch(() => {});
+    const end = () => { w.terminate(); no(new Error('abgebrochen')); if (stop === end) stop = () => {}; }; stop = end; signal?.addEventListener('abort', end);
+    w.onerror = () => no(new Error('Notenleser')); w.onmessage = e => onmsg(e.data);
+    const ask = (msg, f) => Promise.race([broken, new Promise((ok, bad) => { onmsg = m => { try { const r = f(m); if (r !== undefined) ok(r); } catch (e) { bad(e); } }; w.postMessage(msg); })]);
+    try {
+      say('Notenleser wird vorbereitet …'); const got = {};
+      await ask({ type: 'init', modelBaseUrl: url + 'modelle/', wasmPaths: url + 'ort/', numThreads: Math.min(4, navigator.hardwareConcurrency || 1), forceWasm: true }, m => {
+        if (m.type === 'download' && !m.fromCache) { got[m.model] = m.loaded; say(`Notenleser wird einmalig geladen: ${Math.min(MB, Math.round(Object.values(got).reduce((a, b) => a + b, 0) / 1e6))} von ${MB} MB`); }
+        if (m.type === 'session') say('Notenleser startet …');
+        if (m.type === 'init-error') fail('Der Notenleser liess sich nicht laden. Prüfe die Internetverbindung und den freien Speicherplatz.');
+        return m.type === 'ready' ? true : undefined;
+      });
+      const xml = [];
+      for (const [i, blob] of pages.entries()) {
+        const page = pages.length > 1 ? `Seite ${i + 1} von ${pages.length}` : 'Seite', on = p => say(`${page} wird gelesen: ${Math.round(p * 100)} %. Das kann einige Minuten dauern.`); on(0);
+        xml.push(await ask({ type: 'scan', id: i, blob, title: '', keepSlursAndTies: true }, m => {
+          if (m.type === 'progress') on(m.fraction);
+          if (m.type === 'scan-error') fail(/^no-/.test(m.code) ? `Auf ${pages.length > 1 ? `Seite ${i + 1}` : 'dem Foto'} habe ich keine Noten erkannt. Fotografiere näher, gerade von oben und bei gutem Licht.` : 'Das Auslesen ist fehlgeschlagen.');
+          return m.type === 'result' ? m.musicxml : undefined;
+        }));
+      }
+      return KL.imports.readPhotos(xml);
+    } finally { signal?.removeEventListener('abort', end); end(); }
+  };
+  // Wortlaut nach den Lizenzbedingungen von homr und seinen Modellen
+  const credit = ready ? ` Fotos lesen: Uses homr (<a href="https://github.com/liebharc/homr">https://github.com/liebharc/homr</a>), licensed under AGPL-3.0, as <a href="https://github.com/qbm5/homr-ts">homr-ts</a>. homr model weights by the homr contributors, modified by homr-ts, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/legalcode">CC BY-SA 4.0</a>. <a href="${BASE}NOTICE.md">Hinweise</a>` : '';
+  KL.photo = { ready, credit, read, loaded, MB: MB + 27, stop: () => stop() };
+})();
 
 // Profile auf dem Gerät: jede Person hat einen eigenen Speicherplatz, ohne Konto und Passwort.
 (() => {
@@ -1776,6 +1859,8 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
   const main = $('#main');
   const U = !!window.UNTERRICHT; // Version für die Klavierstunde: nur die hochgeladenen Stücke, keine Lektionen und Stufen
   if (window.PWA && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+  // Der Service Worker schaltet mehrere Rechenkerne für den Notenleser frei. Das gilt erst nach einmal Neuladen, am Anfang stört das nicht.
+  if (window.UNTERRICHT && window.PWA && !window.crossOriginIsolated && navigator.serviceWorker) navigator.serviceWorker.addEventListener('controllerchange', () => { try { if ($('.practice,.form,dialog[open]') || sessionStorage.getItem('unterricht.kerne')) return; sessionStorage.setItem('unterricht.kerne', '1'); location.reload(); } catch { /* geht auch so, nur langsamer */ } });
   const who = KL.profiles.current();
   if (!who) return KL.profiles.gate(); // nach der Wahl lädt die Seite neu
   KL.profiles.button();
@@ -1973,7 +2058,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       <h2>Wer spielt was?</h2><div class="list">${d.tracks.map((t, i) => `<label class="item track"><span><strong>${esc(t.name)}</strong> <span class="soft">${t.n.length} ${t.n.length === 1 ? 'Ton' : 'Töne'}</span></span><select data-role="${i}">${roles.map(([k, x]) => `<option value="${k}" ${k === d.roles[i] ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`).join('')}</div>
       <label class="check" id="i-foldrow"><input type="checkbox" id="i-fold" ${d.fold ? 'checked' : ''}><span id="i-foldt"></span></label>
       <p class="err" id="i-err" role="alert"></p><div class="row"><button class="main" id="i-go">${U ? 'Speichern' : 'Speichern und üben'}</button><button id="i-no">Abbrechen</button><button id="i-mid">Als MIDI-Datei speichern</button></div>
-      <h2 style="margin-top:30px">Vorschau</h2>${d.pdf ? `<p class="soft" id="i-pdf">Aus dem PDF gelesen. Vergleiche die Vorschau mit deinen Noten.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>${n > d.doubt.length ? ', dort ging der Rhythmus nicht auf' : ''}.` : ''}</p>` : ''}${d.shots ? '<p class="soft" id="i-shot">Aus dem Foto gelesen. Vergleiche die Vorschau mit deinen Noten, beim Lesen können Fehler passieren.</p><div class="shots" id="i-shots"></div>' : ''}<p class="soft" id="i-info"></p><div id="i-score"></div></div>`;
+      <h2 style="margin-top:30px">Vorschau</h2>${d.pdf ? `<p class="soft" id="i-pdf">Aus dem PDF gelesen. Vergleiche die Vorschau mit deinen Noten.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>${n > d.doubt.length ? ', dort ging der Rhythmus nicht auf' : ''}.` : ''}</p>` : ''}${d.shots ? `<p class="soft" id="i-shot">Aus dem Foto gelesen. Vergleiche die Vorschau mit deinen Noten, beim Lesen können Fehler passieren.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).map(Number).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>, dort geht der Rhythmus nicht auf.` : ''}</p><div class="shots" id="i-shots"></div>` : ''}<p class="soft" id="i-info"></p><div id="i-score"></div></div>`;
     if (d.shots) pictures($('#i-shots'), d.shots);
     let piece = null;
     const show = async () => {
@@ -2066,9 +2151,10 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       <div class="shots edit" id="u-shots"></div><div class="row" id="u-act"><label class="btn pick">Weitere Seite<input type="file" accept="image/*" ${touch ? 'capture="environment"' : 'multiple'}></label></div>
       <p class="soft" id="u-wait" role="status"></p><p class="err" id="i-err" role="alert"></p>
       <div class="row">${KL.photo.ready ? '<button class="main" id="u-read">Noten auslesen</button>' : ''}<button id="u-save" class="${KL.photo.ready ? '' : 'main'}">${KL.photo.ready ? 'Nur als Foto speichern' : 'Speichern'}</button><button id="u-no">Abbrechen</button></div>
-      <p class="soft" style="margin-top:14px;max-width:68ch">${KL.photo.ready ? 'Ausgelesene Noten kann die App beim Üben prüfen. Als Foto gespeichert zeigt sie die Seite nur an.' : 'Die App zeigt die Seite beim Üben an. Prüfen kann sie nur Noten aus einer PDF-, MusicXML- oder MIDI-Datei.'}</p></div>`;
+      <p class="soft" style="margin-top:14px;max-width:68ch">${KL.photo.ready ? 'Ausgelesene Noten kann die App beim Üben prüfen. Als Foto gespeichert zeigt sie die Seite nur an.<span id="u-size"></span>' : 'Die App zeigt die Seite beim Üben an. Prüfen kann sie nur Noten aus einer PDF-, MusicXML- oder MIDI-Datei.'}</p></div>`;
     const err = t => { if ($('#i-err')) $('#i-err').textContent = t; }, draw = () => { pictures($('#u-shots'), d.shots); $$('#u-shots img').forEach((m, i) => { const f = document.createElement('figure'), b = document.createElement('button'); m.replaceWith(f); b.textContent = `Seite ${i + 1} entfernen`; b.onclick = () => { if (!job) { d.shots.splice(i, 1); draw(); } }; f.append(m, b); }); $('#u-save').disabled = !d.shots.length; if ($('#u-read')) $('#u-read').disabled = !d.shots.length; };
     const title = () => $('#u-title').value.trim(); draw(); main.scrollTop = 0;
+    if (KL.photo.ready) KL.photo.loaded().then(x => { if (!x && $('#u-size')) $('#u-size').textContent = ` Beim ersten Auslesen lädt die App rund ${KL.photo.MB} MB, am besten im WLAN.`; });
     $('#u-act input').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; err(''); try { for (const f of fs) d.shots.push(await KL.shots.shrink(f)); if ($('#u-shots')) draw(); } catch (x) { err(x.user ? x.message : 'Dieses Bild liess sich nicht lesen.'); } };
     $('#u-no').onclick = () => { job?.abort(); manage(); };
     $('#u-save').onclick = async () => {
@@ -2077,12 +2163,12 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       S.own = d.id ? S.own.map(o => o.id === x.id ? x : o) : [...S.own, x]; save(); manage(`„${x.title}“ ist gespeichert.`);
     };
     if ($('#u-read')) $('#u-read').onclick = async () => {
-      const me = job = new AbortController(), b = $('#u-read'); b.disabled = true; err('');
+      const me = job = new AbortController(), b = $('#u-read'); b.disabled = true; err(''); awake(true);
       try {
         const r = await KL.photo.read(d.shots, t => { if (job === me && $('#u-wait')) $('#u-wait').textContent = t; }, me.signal); if (job !== me || !$('#u-read')) return;
-        importer({ ...r, title: title() || r.title || 'Mein Stück', shots: d.shots, photos: d.shots.length, newId: d.newId, ...(d.id && { id: d.id }) });
+        importer({ ...r, title: title() || 'Mein Stück', shots: d.shots, photos: d.shots.length, newId: d.newId, ...(d.id && { id: d.id }) });
       } catch (e) { if (job === me && $('#u-read')) { err((e.user ? e.message : 'Die Noten liessen sich nicht auslesen.') + ' Du kannst die Seite trotzdem als Foto speichern.'); $('#u-wait').textContent = ''; b.disabled = false; } }
-      if (job === me) job = null;
+      if (job === me) { job = null; if (!P) awake(false); }
     };
   };
   addEventListener('hashchange', () => KL.photo.stop());

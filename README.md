@@ -13,7 +13,7 @@ Eine eingebettete Seite geht nicht, weil dort kein Web MIDI freigegeben ist. And
 - `src/audio.js`, `midi.js`, `score.js`, `app.js` Klang, Eingang, Noten, Oberfläche
 - `src/roland.js` Metronom eines Roland FP-30X steuern (SysEx, Adressen von Roland nicht dokumentiert)
 - `src/logo.svg` Logo (Kopfzeile, Browser-Tab); `node tools/icons.js` erzeugt daraus die App-Icons `src/icon-*.png`
-- `src/shots.js`, `photo.js` nur für die Unterricht-Version: Fotos der Noten in IndexedDB ablegen; Auslesen von Fotos (noch nicht eingebaut)
+- `src/shots.js`, `photo.js` nur für die Unterricht-Version: Fotos der Noten in IndexedDB ablegen; Fotos mit dem Notenleser auslesen (siehe unten)
 - `src/profiles.js` Profile: Auswahl beim Start (ab zwei Profilen), anlegen, umbenennen, löschen
 - `node build.js` baut beide Versionen
 - `node --test test/*.test.js` prüft Inhalte, Logik und Import; die Notenblätter in `test/pdf` sind selbst geschrieben
@@ -23,12 +23,19 @@ Eine eingebettete Seite geht nicht, weil dort kein Web MIDI freigegeben ist. And
 - `PW=… CHROME=… node test/tempo.js [Bildordner]` prüft die automatische Temposteigerung
 - `PW=… CHROME=… node test/roland.js [Bildordner]` prüft das Klavier-Metronom mit simuliertem FP-30X
 - `PW=… CHROME=… node test/unterricht.js [Bildordner]` prüft die Unterricht-Version, auch neben der installierten Hauptversion und offline
+- `PW=… CHROME=… node test/foto.js [Bildordner]` liest ein nachgestelltes Foto mit dem echten Notenleser, dauert rund eine Minute
 - `PW=… CHROME=… node test/mobile.js [Bildordner]` prüft die Webversion auf Handy- und Tabletgrösse und offline
 
 ## Unterricht-Version
 
 Zweite App aus denselben Quellen: `docs/unterricht/` (Web) und `dist/unterricht.html`. Sie zeigt nur die Stücke, die für die Klavierstunde fotografiert oder hochgeladen wurden: kein Katalog, keine Lektionen, keine Stufen. Der Schalter ist `window.UNTERRICHT`, in `src/app.js` heisst er `U`; `build.js` setzt ihn und das Menü.
 Beide Versionen teilen sich die Adresse und damit den Speicher. Deshalb beginnen alle Schlüssel hier mit `unterricht.`, und der Service Worker der Hauptversion lässt Unterordner in Ruhe. Fotos liegen in IndexedDB (`unterricht`, `fotos`).
+
+### Notenleser
+
+`docs/unterricht/notenleser/` liest fotografierte Noten im Browser, ohne Server: [homr-ts](https://github.com/qbm5/homr-ts) 0.2.1 (npm `@qbm5/homr-ts`, unverändert), eine Fassung von [homr](https://github.com/liebharc/homr), dazu die Modelle und ONNX Runtime Web 1.27.0. Es ist ein eigenes Programm unter AGPL-3.0 mit Zusatzerlaubnis (`LICENSE`, `LICENSE_EXCEPTION.md`), die Modelle stehen unter CC BY-SA 4.0 (`modelle/MODELS-NOTICE.txt`). PianApp ruft es nur auf (`src/photo.js`) und nennt es in den Einstellungen; beides muss so bleiben.
+Beim ersten Auslesen lädt das Gerät rund 185 MB, danach geht es offline. Der Service Worker setzt COOP/COEP, damit mehrere Rechenkerne arbeiten dürfen. Eigene Notenfotos gehören nicht in dieses öffentliche Repository.
+homr verschiebt Zeiten und Taktart, wenn die Hände verschieden lange Noten haben; `retime` in `src/import.js` setzt sie neu.
 
 ## Speicher und Lizenzen
 

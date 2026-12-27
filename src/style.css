@@ -101,6 +101,7 @@ header strong b{font-weight:400}@media(max-width:480px){header strong b{display:
 .block.piece{grid-template-columns:minmax(0,1fr) auto;min-height:0;padding:16px 20px}.empty{background:#fff;border-radius:20px;box-shadow:var(--card);padding:26px;display:grid;gap:12px;justify-items:start}.empty p{max-width:52ch}
 .pick{position:relative;cursor:pointer}.pick input{position:absolute;width:1px;height:1px;min-height:0;padding:0;opacity:0}
 .shots{display:grid;gap:14px;justify-items:center}.shots img{display:block;max-width:100%;border-radius:8px}.shots.edit{grid-template-columns:repeat(auto-fill,minmax(130px,220px));justify-content:start;align-items:start;margin:0 0 18px}.shots figure{margin:0;display:grid;gap:8px;justify-items:start}#i-shots{max-height:60vh;overflow:auto;margin-top:12px;border:1px solid var(--line);border-radius:20px;background:#fff;padding:12px}
+#u-wait,#u-wait+.err{margin:12px 0}#u-wait:empty,#u-wait+.err:empty{margin:0 0 10px}
 .foto .shots{padding:12px 0}.foto .shots img{max-width:min(100%,1100px)}body:has(.practice.foto) #kb{display:none}#fotos{width:min(1000px,96vw)}
 #more{display:none}
 @media(max-width:1000px){header strong{margin-right:6px}header strong span{display:none}.gate header strong span{display:inline}}
