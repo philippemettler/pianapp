@@ -20,8 +20,8 @@
   };
 
   // Dünne dunkle Striche, die über weite Strecken fast waagrecht laufen
-  const lines = (g, W, H, tilt) => {
-    const sw = Math.max(8, Math.round(W / 60)), n = Math.floor(W / sw), k = Math.max(3, Math.round(W / 220)), peaks = [], act = [], out = [], d = new Float32Array(H);
+  const lines = (g, W, H, tilt, k = Math.max(3, Math.round(W / 220))) => {
+    const sw = Math.max(8, Math.round(W / 60)), n = Math.floor(W / sw), peaks = [], act = [], out = [], d = new Float32Array(H);
     for (let j = 0; j < n; j++) {
       const p = [], sh = Array.from({ length: sw }, (_, i) => Math.round((i - sw / 2) * tilt)); d.fill(0);
       for (let y = k + 3; y < H - k - 3; y++) { let s = 0; for (let x = j * sw; x < (j + 1) * sw; x++) { const i = (y + sh[x - j * sw]) * W + x, a = g[i - k * W], b = g[i + k * W], e = (a < b ? a : b) - g[i]; if (e > 0) s += e / (40 + (a > b ? a : b)); } d[y] = s / sw; }
@@ -39,10 +39,10 @@
   };
 
   // Fünf Linien mit gleichem Abstand
-  const staves = (ls, W) => {
+  const staves = (ls, W, min = W * .008) => {
     const cand = [];
     for (const t of ls) for (const u of ls) {
-      const a = Math.max(t.a, u.a), b = Math.min(t.b, u.b); if (u === t || b - a < W * .2) continue; const m = (a + b) / 2, s = u.f(m) - t.f(m); if (s < W * .008 || s > W * .1) continue;
+      const a = Math.max(t.a, u.a), b = Math.min(t.b, u.b); if (u === t || b - a < W * .2) continue; const m = (a + b) / 2, s = u.f(m) - t.f(m); if (s < min || s > W * .1) continue;
       const set = [t, u]; let bad = 0;
       for (let k = 2; k < 5; k++) { const prev = set.at(-1), want = prev.f(m) + (prev.f(m) - set[0].f(m)) / (k - 1); let best = null; for (const v of ls) if (!set.includes(v) && v.a < m && v.b > m) { const e = Math.abs(v.f(m) - want) / s; if (e < .22 && (!best || e < best[0])) best = [e, v]; } if (!best) break; bad += best[0]; set.push(best[1]); }
       if (set.length < 5) continue; const as = set.map(l => l.a), bs = set.map(l => l.b), x0 = med(as), x1 = med(bs); if (x1 - x0 < W * .2 || x1 - x0 < s * 6) continue;
@@ -72,6 +72,26 @@
     }
     for (let u = 8; u < w - 8; u++) if (sc[u] > .72 && (!out.length || u - out.at(-1).u > S * .6)) out.push({ u, v: sc[u] }); else if (sc[u] > .72 && sc[u] > out.at(-1).v) out[out.length - 1] = { u, v: sc[u] };
     return out.map(x => x.u);
+  };
+
+  // Wie liegt das Blatt? Ergebnis: Vierteldrehungen im Uhrzeigersinn, bis es aufrecht steht.
+  // Quer oder nicht zeigen die Notenlinien; wo oben ist, zeigt der Schlüssel, denn am Zeilenanfang steht mehr als am Ende.
+  const turn = ({ data, width, height }) => {
+    const F = Math.max(1, Math.max(width, height) / 1600), w = Math.floor(width / F), h = Math.floor(height / F), g = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, n = 0; for (let b = Math.floor(y * F); b < (y + 1) * F && b < height; b++) for (let a = Math.floor(x * F); a < (x + 1) * F && a < width; a++) { const i = (b * width + a) * 4; s += data[i] * .3 + data[i + 1] * .59 + data[i + 2] * .11; n++; } g[y * w + x] = s / n; }
+    const q = new Float32Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) q[x * h + h - 1 - y] = g[y * w + x]; // im Uhrzeigersinn gedreht
+    const look = (g, W, H) => [0, .05, -.05].flatMap(t => [3, 5].map(k => { const l = staves(lines(g, W, H, t, k), W, 5); return { g, W, H, l, n: l.reduce((a, x) => a + (x.x1 - x.x0) / W, 0) }; })).sort((a, b) => b.n - a.n)[0];
+    const a = look(g, w, h), b = look(q, h, w), best = b.n > a.n * 1.3 ? b : a; if (!best.l.length) return { turn: 0, box: null };
+    let up = 0; for (const st of best.l) {
+      const ink = (from, d) => { let s = 0; for (let u = 2; u < st.s * 3.2; u++) { const x = Math.round(from + d * u); if (x < 0 || x >= best.W) continue; const y0 = st.set[0].f(x), y4 = st.set[4].f(x), sp = (y4 - y0) / 4, at = y => best.g[Math.max(0, Math.min(best.H - 1, Math.round(y))) * best.W + x], paper = Math.max(at(y0 + sp * .5), at(y0 + sp * 1.5), at(y0 + sp * 2.5), at(y0 + sp * 3.5), 30); for (let i = 0; i < 4; i++) for (const f of [.3, .4, .5, .6, .7]) if (at(y0 + sp * (i + f)) < paper * .7) s++; } return s; };
+      const l = ink(st.x0, 1), r = ink(st.x1, -1); if (Math.max(l, r) > st.s * 3.2 * 20 * .1) up += Math.sign(l - r) * (Math.abs(l - r) > .25 * Math.max(l, r) ? 1 : .3);
+    }
+    // Steht das Blatt schon, braucht es für „auf dem Kopf“ deutliche Zeichen: Kreisnoten haben gar keinen Schlüssel
+    const flip = best === b ? up < 0 : up < -.5 * best.l.length;
+    // Ausschnitt mit allen Zeilen, etwas Rand für Hilfslinien, Fingersätze und Text
+    let x0 = 1, y0 = 1, x1 = 0, y1 = 0; for (const st of best.l) { const m = st.s; for (const x of [st.x0, st.x1]) { x0 = Math.min(x0, (x - 4 * m) / best.W); x1 = Math.max(x1, (x + 4 * m) / best.W); y0 = Math.min(y0, (st.set[0].f(x) - 6 * m) / best.H); y1 = Math.max(y1, (st.set[4].f(x) + 6 * m) / best.H); } }
+    const c = v => Math.max(0, Math.min(1, v)), box = [c(x0), c(y0), c(x1), c(y1)];
+    return { turn: (best === b ? 1 : 0) + (flip ? 2 : 0), box: flip ? [1 - box[2], 1 - box[3], 1 - box[0], 1 - box[1]] : box };
   };
 
   const noLines = (g, w) => { const o = g.slice(); for (let v = LOW + 1; v < TOP; v++) for (let u = 0; u < w; u++) { const r = row(v), a = g[(r - 5) * w + u], b = g[(r + 5) * w + u]; for (let k = -4; k <= 4; k++) { const i = (r + k) * w + u, m = a + (b - a) * (k + 5) / 10; if (g[i] < m) o[i] = m; } } return o; };
@@ -128,7 +148,7 @@
     return { rows, size: size / S, circles: n >= 3 && size > S * .4 && stems / n < .25 && rows.reduce((a, r) => a + r.notes.filter(x => x.score > .7).length, 0) / n > .6, n, stems };
   };
 
-  return find;
+  return { find, turn };
  };
 
   // ---------- Kreise → Stück ----------
@@ -181,17 +201,18 @@
   const stepAt = (r, x, y) => { const [a, b] = line(r, x); return Math.round((y - a) / (b - a) * 8); };
 
   // Im Hintergrund rechnen, damit die Seite nicht stehen bleibt
-  const find = make(), scan = img => new Promise(ok => {
-    const here = () => ok(find(img)); let w, url; const end = () => { w?.terminate(); URL.revokeObjectURL(url); };
-    try { url = URL.createObjectURL(new Blob([`const find=(${make})();onmessage=e=>postMessage(find(e.data))`], { type: 'text/javascript' })); w = new Worker(url); w.onmessage = e => { end(); ok(e.data); }; w.onerror = () => { end(); here(); }; w.postMessage(img); } catch { end(); here(); }
+  const { find, turn } = make(), scan = (img, f = 'find') => new Promise(ok => {
+    const here = () => ok(f === 'turn' ? turn(img) : find(img)); let w, url; const end = () => { w?.terminate(); URL.revokeObjectURL(url); };
+    try { url = URL.createObjectURL(new Blob([`const f=(${make})();onmessage=e=>postMessage(f.${f}(e.data))`], { type: 'text/javascript' })); w = new Worker(url); w.onmessage = e => { end(); ok(e.data); }; w.onerror = () => { end(); here(); }; w.postMessage(img); } catch { end(); here(); }
   });
+  const pixels = async b => { const m = await createImageBitmap(b), c = document.createElement('canvas'); c.width = m.width; c.height = m.height; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(m, 0, 0); m.close(); const d = g.getImageData(0, 0, c.width, c.height); return { data: d.data, width: d.width, height: d.height }; };
+  const upright = async b => scan(await pixels(b), 'turn');
   const read = async (blobs, say = () => {}) => {
     const out = []; for (const [i, b] of blobs.entries()) {
       say(blobs.length > 1 ? `Seite ${i + 1} von ${blobs.length} wird angesehen …` : 'Seite wird angesehen …');
-      const m = await createImageBitmap(b), c = document.createElement('canvas'); c.width = m.width; c.height = m.height; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(m, 0, 0); m.close(); const d = g.getImageData(0, 0, c.width, c.height);
-      out.push(await scan({ data: d.data, width: d.width, height: d.height }));
+      out.push(await scan(await pixels(b)));
     }
     return out;
   };
-  KL.circles = { find, read, sheet, song, piece, pitch, yOf, stepAt };
+  KL.circles = { find, turn, upright, read, sheet, song, piece, pitch, yOf, stepAt };
 })();

@@ -33,6 +33,10 @@ Beide Versionen teilen sich die Adresse und damit den Speicher. Deshalb beginnen
 
 Beim ersten Start gibt man ein oder zwei Namen ein; danach wählt die Person auf der Startseite aus, wer spielt. Die Namen stehen nur im Speicher des Geräts, nie in diesem öffentlichen Repository.
 
+### Fotos
+
+Neue Fotos stellen sich von selbst auf: `turn` in `src/circles.js` erkennt an den Notenlinien, ob das Blatt quer liegt, und am Schlüssel, wo oben ist. Kreisblätter haben keinen Schlüssel, dort hilft notfalls „Drehen“. „Zuschneiden“ schlägt die gefundenen Zeilen vor. Drehen und Zuschneiden rechnen ab dem Original (`src/shots.js`).
+
 ### Kreisnoten
 
 `src/circles.js` liest Anfängerblätter, auf denen die Töne nur Kreise auf fünf Linien sind, direkt aus den Bildpunkten und ohne Notenleser. „Noten auslesen“ schaut zuerst nach Kreisen und startet den Notenleser nur, wenn es keine sind.

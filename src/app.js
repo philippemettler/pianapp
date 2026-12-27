@@ -314,7 +314,7 @@
         const pics = fs.filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic)$/i.test(f.name)), f = fs.find(f => !pics.includes(f));
         if (pics.length && f) throw Object.assign(new Error('Wähle entweder Bilder oder eine Notendatei.'), { user: true });
         if (!pics.length && fs.length > 1) throw Object.assign(new Error('Wähle die Notendateien bitte einzeln.'), { user: true });
-        if (pics.length) { const shots = []; for (const p of pics) shots.push(await KL.shots.shrink(p)); if (live()) photo({ shots, title: '' }); }
+        if (pics.length) { const shots = []; for (const p of pics) shots.push(await KL.shots.add(p)); if (live()) photo({ shots, title: '' }); }
         else { const d = await KL.imports.read(new Uint8Array(await f.arrayBuffer()), f.name, (i, n) => wait(`Seite ${i} von ${n} wird gelesen …`)); if (live()) importer(d); }
       } catch (e) { if (live()) $('#i-err').textContent = e.user ? e.message : 'Diese Datei liess sich nicht lesen.'; }
       wait('');
@@ -327,6 +327,25 @@
     $$('[data-del]').forEach(b => twice(b, 'Wirklich löschen?', () => remove([b.dataset.del])));
     if ($('#u-all')) twice($('#u-all'), 'Wirklich alle Stücke löschen?', () => remove(xs.map(x => x.id)));
   };
+  // Ausschnitt wählen: Rahmen an den Ecken ziehen oder ganz verschieben. Vorgeschlagen werden die gefundenen Notenzeilen
+  const cut = async (blob, done) => {
+    const o = KL.shots.origin(blob), dlg = $('#fotos'), whole = o.crop.join() === '0,0,1,1', full = whole ? blob : await KL.shots.shrink(o.file, o.turn), r = [...o.crop], url = URL.createObjectURL(full); let touched = false;
+    dlg.innerHTML = `<h2>Ausschnitt wählen</h2><p class="soft" style="margin:4px 0 12px">Ziehe den Rahmen um die Noten, die geübt werden.</p><div class="cut"><img alt="Foto der Noten" src="${url}"><div class="rahmen">${['lo', 'ro', 'lu', 'ru'].map(k => `<i data-k="${k}"></i>`).join('')}</div></div><div class="row" style="justify-content:flex-end;margin-top:14px"><button id="c-all">Ganzes Foto</button><button id="c-no">Abbrechen</button><button class="main" id="c-ok">Übernehmen</button></div>`;
+    const box = $('.cut', dlg), f = $('.rahmen', dlg), MIN = .06, draw = () => { f.style.left = r[0] * 100 + '%'; f.style.top = r[1] * 100 + '%'; f.style.width = (r[2] - r[0]) * 100 + '%'; f.style.height = (r[3] - r[1]) * 100 + '%'; };
+    f.onpointerdown = e => {
+      e.preventDefault(); touched = true; const k = e.target.dataset.k, q = box.getBoundingClientRect(), s = [...r], x = e.clientX, y = e.clientY; f.setPointerCapture(e.pointerId);
+      f.onpointermove = m => {
+        let dx = (m.clientX - x) / q.width, dy = (m.clientY - y) / q.height; const lim = (v, a, b) => Math.max(a, Math.min(b, v));
+        if (!k) { dx = lim(dx, -s[0], 1 - s[2]); dy = lim(dy, -s[1], 1 - s[3]); r[0] = s[0] + dx; r[2] = s[2] + dx; r[1] = s[1] + dy; r[3] = s[3] + dy; }
+        else { if (k[0] === 'l') r[0] = lim(s[0] + dx, 0, r[2] - MIN); else r[2] = lim(s[2] + dx, r[0] + MIN, 1); if (k[1] === 'o') r[1] = lim(s[1] + dy, 0, r[3] - MIN); else r[3] = lim(s[3] + dy, r[1] + MIN, 1); } draw();
+      };
+      f.onpointerup = f.onpointercancel = () => { f.onpointermove = null; };
+    };
+    const end = () => dlg.close(); dlg.onclose = () => { URL.revokeObjectURL(url); dlg.onclose = null; };
+    $('#c-all').onclick = () => { touched = true; r.splice(0, 4, 0, 0, 1, 1); draw(); }; $('#c-no').onclick = end; $('#c-ok').onclick = () => { end(); done(o.turn, [...r]); };
+    draw(); dlg.showModal();
+    if (whole) KL.circles.upright(full).then(x => { if (!touched && dlg.open && box.isConnected && x.box && !x.turn) { r.splice(0, 4, ...x.box); draw(); } }, () => {});
+  };
   // Fotografierte Seiten: auslesen oder nur als Bild speichern
   const photo = d => {
     d.newId ??= 'own-' + Date.now(); let job = null;
@@ -335,10 +354,14 @@
       <p class="soft" id="u-wait" role="status"></p><p class="err" id="i-err" role="alert"></p>
       <div class="row"><button class="main" id="u-read">Noten auslesen</button><button id="u-save">Nur als Foto speichern</button><button id="u-no">Abbrechen</button></div>
       <p class="soft" style="margin-top:14px;max-width:68ch">Ausgelesene Noten kann die App beim Üben prüfen. Als Foto gespeichert zeigt sie die Seite nur an.<span id="u-size"></span></p></div>`;
-    const err = t => { if ($('#i-err')) $('#i-err').textContent = t; }, draw = () => { pictures($('#u-shots'), d.shots); $$('#u-shots img').forEach((m, i) => { const f = document.createElement('figure'), b = document.createElement('button'); m.replaceWith(f); b.textContent = `Seite ${i + 1} entfernen`; b.onclick = () => { if (!job) { d.shots.splice(i, 1); draw(); } }; f.append(m, b); }); $('#u-save').disabled = !d.shots.length; $('#u-read').disabled = !d.shots.length; };
+    const err = t => { if ($('#i-err')) $('#i-err').textContent = t; }, draw = () => { pictures($('#u-shots'), d.shots); $$('#u-shots img').forEach((m, i) => { 
+      const f = document.createElement('figure'), row = document.createElement('div'), B = (t, go) => { const b = document.createElement('button'); b.textContent = t; b.setAttribute('aria-label', `Seite ${i + 1}: ${t}`); b.onclick = () => { if (!job) go(); }; row.append(b); }, swap = async (turn, crop) => { const old = d.shots[i], b = await KL.shots.shrink(KL.shots.origin(old).file, turn, crop), at = d.shots.indexOf(old); if (at >= 0) { d.shots[at] = b; if ($('#u-shots')) draw(); } };
+      m.replaceWith(f); row.className = 'row'; f.append(m, row);
+      B('Zuschneiden', () => cut(d.shots[i], swap)); B('Drehen', () => { const o = KL.shots.origin(d.shots[i]), [a, b, c, e] = o.crop; swap((o.turn + 1) % 4, [1 - e, a, 1 - b, c]); }); B('Entfernen', () => { d.shots.splice(i, 1); draw(); });
+    }); $('#u-save').disabled = !d.shots.length; $('#u-read').disabled = !d.shots.length; };
     const title = () => $('#u-title').value.trim(); draw(); main.scrollTop = 0;
     if (KL.photo.ready) KL.photo.loaded().then(x => { if (!x && $('#u-size')) $('#u-size').textContent = ` Beim ersten Auslesen normaler Noten lädt die App rund ${KL.photo.MB} MB, am besten im WLAN. Für Kreise braucht es das nicht.`; });
-    $('#u-act input').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; err(''); try { for (const f of fs) d.shots.push(await KL.shots.shrink(f)); if ($('#u-shots')) draw(); } catch (x) { err(x.user ? x.message : 'Dieses Bild liess sich nicht lesen.'); } };
+    $('#u-act input').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; err(''); try { for (const f of fs) d.shots.push(await KL.shots.add(f)); if ($('#u-shots')) draw(); } catch (x) { err(x.user ? x.message : 'Dieses Bild liess sich nicht lesen.'); } };
     $('#u-no').onclick = () => { job?.abort(); manage(); };
     $('#u-save').onclick = async () => {
       job?.abort(); const x = { id: d.id || d.newId, title: title() || 'Stück vom ' + new Date().toLocaleDateString('de-CH'), photos: d.shots.length };
