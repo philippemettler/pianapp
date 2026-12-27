@@ -29,7 +29,7 @@
   const remove = async id => {
     const l = list(), active = current()?.id === id; if (l.length < 2) return;
     if (!write(LIST, l.filter(p => p.id !== id))) return;
-    localStorage.removeItem(keyOf(id)); if (U) await KL.shots.drop(id);
+    localStorage.removeItem(keyOf(id)); await KL.shots.drop(id);
     if (active) use(null);
   };
 

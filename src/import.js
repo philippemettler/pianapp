@@ -236,9 +236,10 @@
   // ---------- PDF: Noten aus der Zeichnung lesen ----------
   const readPdf = async (u8, onpage) => {
     let lib; try { lib = await KL.pdfjs(); } catch { fail('Dieser Browser kann keine PDF-Noten lesen. Aktualisiere ihn oder nimm eine MusicXML-Datei.'); }
+    const scanned = m => { throw Object.assign(new Error(m), { user: true, scan: true }); };
     const pages = await KL.pdfPages(lib, u8.slice(), onpage), scan = pages.some(p => p.images) && pages.every(p => p.lines.length + p.shapes.length < 200), r = scan ? null : KL.omr.score(pages);
-    if (scan) fail('Dieses PDF ist ein Scan oder Foto. Lesen kann die App nur PDFs, die direkt aus einem Notenprogramm stammen.');
-    if (!r || !r.ms.some(m => Object.keys(m.tracks).length)) fail('In diesem PDF habe ich keine Klaviernoten gefunden.');
+    if (scan) scanned('Dieses PDF ist ein Scan oder Foto. Lesen kann die App nur PDFs, die direkt aus einem Notenprogramm stammen.');
+    if (!r || !r.ms.some(m => Object.keys(m.tracks).length)) scanned('In diesem PDF habe ich keine Klaviernoten gefunden.');
     return { ...assemble(r), pdf: true };
   };
 

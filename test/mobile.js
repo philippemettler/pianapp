@@ -9,7 +9,7 @@ const shots = process.argv[2], T = { html: 'text/html', js: 'text/javascript', p
     const c = await b.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true }), p = await c.newPage(), errs = []; p.on('pageerror', e => errs.push(e.stack));
     await p.addInitScript(() => { const k = { name: 'FP-30X', type: 'input', state: 'connected', open: async () => {} }; navigator.requestMIDIAccess = async () => ({ inputs: new Map([['1', k]]) }); window.send = (m, v) => k.onmidimessage({ data: [v ? 144 : 128, m, v], timeStamp: performance.now() }); });
     const shot = async s => shots && p.screenshot({ path: path.join(shots, `${n}-${s}.png`) }), fit = async w => A.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${n} ${w}: seitliches Scrollen`);
-    await p.goto(url); await p.tap('#piano'); await p.waitForTimeout(300); await shot('heute'); await fit('Heute'); A.equal(await p.evaluate(() => KL.audio.sound), false, 'Roland spielt selbst');
+    await p.goto(url); await p.waitForFunction(() => crossOriginIsolated && navigator.serviceWorker.controller); await p.tap('#piano'); await p.waitForTimeout(300); await shot('heute'); await fit('Heute'); A.equal(await p.evaluate(() => KL.audio.sound), false, 'Roland spielt selbst');
     await p.tap('#go'); await p.waitForSelector('#score svg'); await p.waitForTimeout(400); await shot('ueben'); await fit('Üben');
     const free = await p.evaluate(() => document.querySelector('.sheet').clientHeight); console.log(n, 'Platz für Noten:', free); A.ok(free >= 200, n);
     if (await p.isVisible('#more')) { await p.tap('#more'); await shot('optionen'); await fit('Optionen'); }
@@ -18,7 +18,7 @@ const shots = process.argv[2], T = { html: 'text/html', js: 'text/javascript', p
     if (n === 'handy-hoch') { await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForTimeout(500); await c.setOffline(true); srv.closeAllConnections(); await p.reload(); await p.waitForSelector('#go'); A.ok(await p.evaluate(() => Object.keys(JSON.parse(localStorage['klavierstunde.v1']).prog).length > 0)); await p.evaluate(() => { location.hash = 'eigene'; }); await p.setInputFiles('#i-file', path.join(__dirname, 'pdf/uebung.pdf')); await p.waitForSelector('#i-pdf'); console.log('Offline geladen, Fortschritt noch da, PDF gelesen'); }
     A.deepEqual(errs, []);
   }));
-  const cdp = await (await b.newContext()).newPage(); await cdp.goto(url); await cdp.evaluate(() => navigator.serviceWorker.ready); const s = await cdp.context().newCDPSession(cdp);
+  const cdp = await (await b.newContext()).newPage(); await cdp.goto(url); await cdp.waitForFunction(() => crossOriginIsolated && navigator.serviceWorker.controller); const s = await cdp.context().newCDPSession(cdp);
   const m = await s.send('Page.getAppManifest'), i = await s.send('Page.getInstallabilityErrors'); A.deepEqual(m.errors, []); console.log('Installierbarkeit, Fehler:', JSON.stringify(i.installabilityErrors));
   await b.close(); srv.close(); console.log('Mobil in Ordnung');
 })().catch(e => { console.error(e); process.exit(1); });
