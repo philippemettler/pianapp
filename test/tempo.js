@@ -9,7 +9,7 @@ const shots = process.argv[2];
   const unterricht = async () => {
     const pg = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage(), errs = []; pg.on('pageerror', e => errs.push(e.stack));
     await pg.addInitScript(() => { const k = { name: 'KONTROL S49', type: 'input', state: 'connected', open: async () => {} }; navigator.requestMIDIAccess = async () => ({ inputs: new Map([['1', k]]) });
-      window.send = (m, v) => k.onmidimessage({ data: [v ? 144 : 128, m, v], timeStamp: performance.now() }); localStorage['unterricht.v1'] ??= JSON.stringify({ own: [{ id: 'own-1', title: 'Probe', chords: 'C | G', ts: 4, tempo: 180, pattern: 'block' }] }); });
+      window.send = (m, v) => k.onmidimessage({ data: [v ? 144 : 128, m, v], timeStamp: performance.now() }); localStorage['unterricht.profile'] ??= '[{"id":"1","name":"Anna"}]'; localStorage['unterricht.v1'] ??= JSON.stringify({ own: [{ id: 'own-1', title: 'Probe', chords: 'C | G', ts: 4, tempo: 180, pattern: 'block' }] }); });
     await pg.goto(`http://localhost:${srv.address().port}/unterricht`);
     await pg.evaluate(() => { const c = KL.audio, o = c.click, p = KL.custom({ id: 'own-1', title: 'Probe', chords: 'C | G', ts: 4, tempo: 180, pattern: 'block' }); let last = 0; window.starts = [];
       c.click = (t, s) => { o(t, s); if (t - last > 2.2 || !last) { const v = +document.querySelector('#spd').value, sp = 60 / (180 * v); starts.push(v); for (const n of KL.flatten(p)) { const when = t + (4 + n.t) * sp, iv = setInterval(() => { if (c.heard() >= when) { clearInterval(iv); send(n.midi, 90); setTimeout(() => send(n.midi, 0), 60); } }, 2); } } last = t; }; });
