@@ -9,7 +9,7 @@ const shots = process.argv[2], T = { html: 'text/html', js: 'text/javascript', p
     const c = await b.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true }), p = await c.newPage(), errs = []; p.on('pageerror', e => errs.push(e.stack));
     await p.addInitScript(() => { const k = { name: 'FP-30X', type: 'input', state: 'connected', open: async () => {} }; navigator.requestMIDIAccess = async () => ({ inputs: new Map([['1', k]]) }); window.send = (m, v) => k.onmidimessage({ data: [v ? 144 : 128, m, v], timeStamp: performance.now() }); });
     const shot = async s => shots && p.screenshot({ path: path.join(shots, `${n}-${s}.png`) }), fit = async w => A.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${n} ${w}: seitliches Scrollen`);
-    await p.goto(url); await p.tap('#piano'); await p.waitForTimeout(300); await shot('heute'); await fit('Heute'); A.equal(await p.evaluate(() => KL.audio.sound), false, 'Roland spielt selbst');
+    await p.goto(url); await p.waitForFunction(() => crossOriginIsolated); await p.tap('#piano'); await p.waitForTimeout(300); await shot('heute'); await fit('Heute'); A.equal(await p.evaluate(() => KL.audio.sound), false, 'Roland spielt selbst');
     await p.tap('#go'); await p.waitForSelector('#score svg'); await p.waitForTimeout(400); await shot('ueben'); await fit('Üben');
     const free = await p.evaluate(() => document.querySelector('.sheet').clientHeight); console.log(n, 'Platz für Noten:', free); A.ok(free >= 200, n);
     if (await p.isVisible('#more')) { await p.tap('#more'); await shot('optionen'); await fit('Optionen'); }

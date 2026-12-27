@@ -13,7 +13,7 @@ Eine eingebettete Seite geht nicht, weil dort kein Web MIDI freigegeben ist. And
 - `src/audio.js`, `midi.js`, `score.js`, `app.js` Klang, Eingang, Noten, Oberfläche
 - `src/roland.js` Metronom eines Roland FP-30X steuern (SysEx, Adressen von Roland nicht dokumentiert)
 - `src/logo.svg` Logo (Kopfzeile, Browser-Tab); `node tools/icons.js` erzeugt daraus die App-Icons `src/icon-*.png`
-- `src/shots.js`, `photo.js` nur für die Unterricht-Version: Fotos der Noten in IndexedDB ablegen; Fotos mit dem Notenleser auslesen (siehe unten)
+- `src/shots.js`, `photo.js` Fotos der Noten in IndexedDB ablegen; Fotos mit dem Notenleser auslesen (siehe unten)
 - `src/profiles.js` Profile: Auswahl beim Start (ab zwei Profilen), anlegen, umbenennen, löschen
 - `node build.js` baut beide Versionen
 - `node --test test/*.test.js` prüft Inhalte, Logik und Import; die Notenblätter in `test/pdf` sind selbst geschrieben
@@ -23,6 +23,7 @@ Eine eingebettete Seite geht nicht, weil dort kein Web MIDI freigegeben ist. And
 - `PW=… CHROME=… node test/tempo.js [Bildordner]` prüft die automatische Temposteigerung
 - `PW=… CHROME=… node test/roland.js [Bildordner]` prüft das Klavier-Metronom mit simuliertem FP-30X
 - `PW=… CHROME=… node test/unterricht.js [Bildordner]` prüft die Unterricht-Version, auch neben der installierten Hauptversion und offline
+- `PW=… CHROME=… node test/foto-haupt.js [Bildordner]` prüft Fotos und gescannte PDFs in der Hauptversion
 - `PW=… CHROME=… node test/foto.js [Bildordner]` liest ein nachgestelltes Foto mit dem echten Notenleser, dauert rund eine Minute
 - `PW=… CHROME=… node test/mobile.js [Bildordner]` prüft die Webversion auf Handy- und Tabletgrösse und offline
 
@@ -34,6 +35,8 @@ Beide Versionen teilen sich die Adresse und damit den Speicher. Deshalb beginnen
 Beim ersten Start gibt man ein oder zwei Namen ein; danach wählt die Person auf der Startseite aus, wer spielt. Die Namen stehen nur im Speicher des Geräts, nie in diesem öffentlichen Repository.
 
 ### Fotos
+
+Beide Versionen nehmen Fotos und PDFs an (`intake` in `src/app.js`). Ein PDF aus einem Notenprogramm wird direkt gelesen, ein gescanntes in Bilder umgewandelt (`KL.pdfImages`, höchstens zehn Seiten) und wie Fotos behandelt. Der Notenleser liegt nur einmal in `docs/unterricht/notenleser/`; die Hauptversion greift dorthin zu und nutzt dieselbe Ablage auf dem Gerät. Die Fotos selbst liegen getrennt (IndexedDB `klavierstunde` und `unterricht`).
 
 Neue Fotos stellen sich von selbst auf: `turn` in `src/circles.js` erkennt an den Notenlinien, ob das Blatt quer liegt, und am Schlüssel, wo oben ist. Kreisblätter haben keinen Schlüssel, dort hilft notfalls „Drehen“. „Zuschneiden“ schlägt die gefundenen Zeilen vor. Drehen und Zuschneiden rechnen ab dem Original (`src/shots.js`).
 

@@ -1,8 +1,8 @@
-// Noten aus Fotos lesen, nur in der Webversion für den Unterricht. Die Arbeit macht ein eigenständiges Programm in docs/unterricht/notenleser/
+// Noten aus Fotos lesen, nur in der Webversion. Die Arbeit macht ein eigenständiges Programm in docs/unterricht/notenleser/
 // (homr-ts, unverändert), das im Hintergrund auf dem Gerät läuft. Hier steht nur der Aufruf; das Ergebnis ist MusicXML pro Seite.
 (() => {
-  const BASE = 'notenleser/', MB = 158; // Grösse der drei Modelle
-  const ready = !!(window.UNTERRICHT && window.PWA && window.Worker && window.WebAssembly && window.caches), fail = m => { throw Object.assign(new Error(m), { user: true }); };
+  const BASE = window.UNTERRICHT ? 'notenleser/' : 'unterricht/notenleser/', MB = 158; // Grösse der drei Modelle
+  const ready = !!(window.PWA && window.Worker && window.WebAssembly && window.caches), fail = m => { throw Object.assign(new Error(m), { user: true }); };
   let stop = () => {};
   const loaded = async () => { try { return (await caches.keys()).some(k => k.startsWith('beatscribe-homr-models')); } catch { return false; } };
   const read = async (pages, say, signal) => {
