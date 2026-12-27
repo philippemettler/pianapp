@@ -1,0 +1,9 @@
+segnet.onnx, encoder.onnx, decoder.onnx:
+homr model weights by the homr contributors, https://github.com/liebharc/homr,
+licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/legalcode).
+
+decoder_loop.onnx:
+homr model weights by the homr contributors, https://github.com/liebharc/homr,
+modified by homr-ts (https://github.com/qbm5/homr-ts): the unchanged decoder graph
+is wrapped in an ONNX Loop and initializers of an unused branch are dropped.
+Licensed under CC BY-SA 4.0.

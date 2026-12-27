@@ -105,8 +105,8 @@
     return out;
   };
 
-  const readXml = s => {
-    const root = parseXml(s), score = kid(root, 'score-partwise');
+  const readXml = (s, photo) => {
+    const root = photo ? join(s.map(parseXml)) : parseXml(s), score = kid(root, 'score-partwise');
     if (!score) fail(kid(root, 'score-timewise') ? 'Diese MusicXML-Datei ist taktweise statt stimmenweise aufgebaut. Exportiere sie als „partwise“.' : 'Das ist keine MusicXML-Datei.');
     const names = Object.fromEntries(kids(kid(score, 'part-list'), 'score-part').map(p => [p.a.id, val(p, 'part-name')])), parts = kids(score, 'part');
     const N = Math.max(0, ...parts.map(p => kids(p, 'measure').length)), ms = Array.from({ length: N }, () => ({ len: 0, tracks: {}, chords: [] })), labels = new Map(); let tempo = 0, key = null, count = 0;
@@ -131,7 +131,8 @@
             const l = val(p, 'step').toLowerCase(), al = Math.round(+val(p, 'alter') || 0), oct = +val(p, 'octave'), i7 = LETTERS.indexOf(l); if (i7 < 0 || !Number.isFinite(oct)) fail(BROKEN);
             const midi = [0, 2, 4, 5, 7, 9, 11][i7] + al + (oct + 1) * 12 + shift, staff = Math.max(1, Math.min(staves, +val(e, 'staff') || 1)), id = pi * 10 + staff;
             if (!labels.has(id)) labels.set(id, { pi, staff, name: names[part.a.id] || `Stimme ${pi + 1}` });
-            const ties = kids(e, 'tie').map(x => x.a.type), fin = +(deep(e, 'fingering')[0]?.x.trim()) || 0;
+            const ties = (photo ? ['tie', 'tied', 'slur'].flatMap(t => deep(e, t)) : kids(e, 'tie')).map(x => x.a.type), // Der Fotoleser verwechselt Halte- und Bindebogen; assemble verbindet nur gleiche Töne ohne Lücke
+              fin = +(deep(e, 'fingering')[0]?.x.trim()) || 0;
             (M.tracks[id] ||= []).push({ n: [midi, at, d, shift || Math.abs(al) > 2 ? 0 : l + acc(al) + oct, +val(e, 'voice') || 1, fin >= 1 && fin <= 5 ? fin : 0], stop: ties.includes('stop'), start: ties.includes('start') });
           } else if (e.t === 'harmony' && !M.chords.some(c => c[0] === pos && c[2] !== pi)) {
             const r = kid(e, 'root'), k = kid(e, 'kind'), b = kid(e, 'bass'); if (!r || k?.x.trim() === 'none') continue;
@@ -152,7 +153,49 @@
       });
     });
     const by = kids(kid(score, 'identification'), 'creator');
+    if (photo) ms.forEach((m, i) => { const [a, b] = (m.sig || '4/4').split('/').map(Number), full = a * 4 / b * Q; if (m.max !== full && !(i === 0 && m.max < full) && !(i === N - 1 && m.max < full) || kids(parts[0], 'measure')[i]?.bad) m.doubt = true; });
     return assemble({ ms, labels, title: val(score, 'work', 'work-title') || val(score, 'movement-title'), by: (by.find(c => c.a.type === 'composer') ?? by[0])?.x.trim() ?? '', tempo, key });
+  };
+
+  // Der Fotoleser nennt Noten Spalte für Spalte von links nach rechts mit richtigen Werten, verschiebt aber die Zeiten, wenn die Hände verschieden lange Noten haben.
+  // Aus diesen Zeiten rechnet er auch die Zahl der Schläge pro Takt aus. Deshalb zählen hier nur Spalte, System, Dauer und der Nenner der Taktart;
+  // die Zeiten bestimmt dasselbe Verfahren wie beim PDF, und als Taktlänge gilt die, bei der die meisten Takte aufgehen.
+  const retime = ms => {
+    const el = (t, x) => ({ t, a: {}, c: [], x: String(x) }), node = (t, ...c) => ({ t, a: {}, c, x: '' }), parts = []; let div = 1;
+    ms.forEach((m, mi) => {
+      const evs = [], keep = []; let pos = 0, col = 0, at = null, e = null;
+      for (const c of m.c) {
+        if (c.t === 'attributes') { div = +val(c, 'divisions') || div; const time = kid(c, 'time'), bt = +val(time, 'beat-type'); if (bt > 0) parts.push({ time, bt, T: (+val(time, 'beats') || 4) * 4 / bt * Q, l: [] }); keep.push({ ...c, c: c.c.filter(x => x.t !== 'divisions') }); }
+        else if (c.t === 'backup') pos -= +val(c, 'duration') || 0; else if (c.t === 'forward') pos += +val(c, 'duration') || 0;
+        else if (c.t !== 'note') keep.push(c); else if (kid(c, 'grace') || kid(c, 'cue')) continue;
+        else {
+          const d = +val(c, 'duration') || 0; if (kid(c, 'chord') && e) { e.n.push(c); continue; }
+          if (at === null || Math.abs(pos - at) > 1e-6) { col++; at = pos; } evs.push(e = { x: col * 10, st: +val(c, 'staff') || 1, d: Math.round(d * Q / div), rest: !!kid(c, 'rest'), n: [c] }); pos += d;
+        }
+      }
+      if (!parts.length) parts.push({ T: 4 * Q, l: [] }); if (evs.length) parts.at(-1).l.push({ m, evs, keep, loose: mi === 0 || mi === ms.length - 1 });
+    });
+    const solve = (x, T) => { x.evs.forEach(v => { if (v.rest) v.d = Math.min(v.d0 ??= v.d, T); }); return KL.omr.solve(x.evs, T, x.loose); };
+    for (const p of parts) {
+      const cand = new Map([[p.T, 1]]); for (const x of p.l) { const L = solve(x, p.T).len; if (L >= Q) cand.set(L, (cand.get(L) || 0) + 1); }
+      let best = null; for (const [T] of [...cand].filter(([T]) => !p.bt || T * p.bt / 4 / Q % 1 === 0).sort((a, b) => b[1] - a[1]).slice(0, 4)) { const r = p.l.map(x => solve(x, T)), cost = r.reduce((a, y) => a + Math.min(3, y.cost), 0); if (!best || cost < best.cost - 1e-6) best = { T, cost }; }
+      if (!best) continue; if (p.time) kid(p.time, 'beats').x = String(best.T * p.bt / 4 / Q);
+      for (const x of p.l) {
+        const r = solve(x, best.T), { m } = x; let now = 0; m.bad = r.cost > 1.2; m.c = [node('attributes', el('divisions', Q)), ...x.keep];
+        for (const v of x.evs) { const t = r.time.get(v); if (t !== now) m.c.push(node(t > now ? 'forward' : 'backup', el('duration', Math.abs(t - now)))); v.n.forEach(n => { n.c = n.c.map(c => c.t === 'duration' ? el('duration', v.d) : c); m.c.push(n); }); now = t + v.d; }
+      }
+    }
+  };
+
+  // Seiten vom Fotoleser aneinanderhängen. Er nennt die Zahl der Systeme nicht, und hat eine Seite weniger Stimmen, zählt von unten.
+  const join = roots => {
+    const all = roots.map(r => kids(kid(r, 'score-partwise'), 'part')), base = all.reduce((a, p) => Math.max(a, p.length), 0), first = all.findIndex(p => p.length === base), out = all[first];
+    const pages = all.map(p => ({ off: base - p.length, n: Math.max(0, ...p.map(x => kids(x, 'measure').length)), p })), rows = out.map((_, i) => pages.flatMap(({ off, n, p }) => { const m = p[i - off] ? kids(p[i - off], 'measure') : []; return [...m, ...Array.from({ length: n - m.length }, () => ({ t: 'measure', a: {}, c: [], x: '' }))]; }));
+    out.forEach((p, i) => {
+      retime(rows[i]); const staves = Math.max(1, ...rows[i].flatMap(m => kids(m, 'note')).map(n => +val(n, 'staff') || 1)); p.c = rows[i];
+      if (rows[i][0]) rows[i][0].c.unshift({ t: 'attributes', a: {}, x: '', c: [{ t: 'staves', a: {}, c: [], x: String(staves) }] });
+    });
+    return roots[first];
   };
 
   // Takte in Spielreihenfolge zu Spuren zusammensetzen
@@ -221,6 +264,7 @@
   };
 
   const barList = d => { const out = []; let t = 0; for (const [len, sig, c = 1] of d.bars) for (let i = 0; i < c; i++) { out.push({ t, len, sig }); t += len; } return out; };
+  const readPhotos = xmls => { try { return finish(readXml(xmls, true)); } catch (e) { if (e.user) throw e; fail('Auf dem Foto habe ich keine Klaviernoten gefunden.'); } };
   const read = async (u8, file = '', onpage) => {
     if (u8.length > 2e7) fail(TOO_BIG);
     let d; const head = String.fromCharCode(...u8.subarray(0, 4)), pdf = text(u8.subarray(0, 1024)).includes('%PDF-');
@@ -233,6 +277,9 @@
       } else if (pdf) d = await readPdf(u8, onpage);
       else { const s = xmlText(u8); if (!s.trimStart().startsWith('<')) fail('Diese Datei kenne ich nicht. Es gehen MIDI (.mid) und MusicXML (.musicxml, .xml, .mxl) und PDF-Noten.'); d = readXml(s.trim()); }
     } catch (e) { if (e.user) throw e; fail(BROKEN); }
+    return finish(d, file);
+  };
+  const finish = (d, file = '') => {
     d.title = (d.title || file.replace(/\.[^.]+$/, '').replace(/_+/g, ' ')).trim().slice(0, 80) || 'Mein Song'; d.by = d.by.slice(0, 80);
     d.tempo = Math.round(Math.min(240, Math.max(30, d.tempo))); d.roles = guessRoles(d);
     for (const t of d.tracks) { t.name = t.name.slice(0, 60); delete t.piano; delete t.part; t.n = t.n.map(n => { n = [...n]; while (n.length > 3 && !n.at(-1)) n.pop(); return n; }); }
@@ -376,5 +423,5 @@
     const tracks = d.tracks.map((t, i) => { const ch = i % 15 + (i % 15 > 8); return chunk([[0, 0, [255, 3, ...str(t.name)]], ...t.n.flatMap(([m, on, len]) => [[Math.round(on), 2, [0x90 | ch, m, 80]], [Math.round(on + len), 1, [0x80 | ch, m, 0]]])]); });
     return Uint8Array.from([77, 84, 104, 100, 0, 0, 0, 6, 0, 1, ...num(tracks.length + 1, 2), ...num(Q, 2)].concat(chunk(head), ...tracks));
   };
-  Object.assign(KL, { imports: { read, outside, barCount, toMidi }, imported });
+  Object.assign(KL, { imports: { read, readPhotos, outside, barCount, toMidi }, imported });
 })();

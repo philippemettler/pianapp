@@ -279,5 +279,5 @@
     if (chordHits < 3) ms.forEach(m => { m.chords = []; }); ms.forEach(m => { for (const l of Object.values(m.tracks)) l.sort((a, b) => a.n[1] - b.n[1]); });
     return { ms, labels, title: meta.title, by: meta.by, tempo, key: firstKey ?? 0 };
   };
-  Object.assign(globalThis.KL ??= {}, { omr: { score, layout } });
+  Object.assign(globalThis.KL ??= {}, { omr: { score, layout, solve } });
 })();
