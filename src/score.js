@@ -17,7 +17,7 @@
       const systems = []; let cur = null, w = 0;
       for (const i of idx) { const n = len(i) * perBeat; if (!cur || w + n > free) { systems.push(cur = []); w = 0; } cur.push(i); w += n; }
       const r = new Renderer(box, Renderer.Backends.SVG); r.resize(W, systems.length * H + 10);
-      const ctx = r.getContext(), svg = box.querySelector('svg'), els = new Map(), lines = [], ties = [], open = new Map();
+      const ctx = r.getContext(), svg = box.querySelector('svg'), els = new Map(), lines = [], ties = [], heads = [], open = new Map();
       const text = (s, x, y, cls) => { const t = document.createElementNS('http://www.w3.org/2000/svg', 'text'); t.textContent = s; t.setAttribute('x', x); t.setAttribute('y', y); t.setAttribute('class', cls); svg.append(t); return t; };
       systems.forEach((bars, si) => {
         const y = si * H, t0 = st[bars[0]], beats = st[bars.at(-1) + 1] - t0;
@@ -41,7 +41,7 @@
             ns.forEach((n, idx) => {
               const e = bar[v][idx]; if (e.hide) { t += e.d; return; } const el = n.getSVGElement(), nx = xAt(t);
               e.n.forEach((name, k) => { const key = h + KL.midi(name), o = open.get(key); if (e.tie?.[k] && o) ties.push({ h, a: o, b: { n, k, si } }); open.set(key, { n, k, si }); });
-              if (e.n.length) els.set(v + i + ':' + idx, el);
+              if (e.n.length) { els.set(v + i + ':' + idx, el); n.getYs().forEach((hy, k) => heads.push({ vo: v, bar: i, idx, k, x: nx, y: hy })); }
               if (!hands.includes(h)) el?.classList.add('dim');
               if (fingers && e.f && hands.includes(h) && prev !== e.n.join()) {
                 const bb = n.getBoundingBox(), up = bar[h + '2'] ? v === h : h === 'r';
@@ -61,6 +61,9 @@
       }
       return {
         el: n => els.get((n.vo || n.hand) + n.bar + ':' + n.idx),
+        // Notenkopf an einer Stelle des Notenbilds, für das Antippen
+        head: (x, y) => { let best = null, d = 22; for (const h of heads) { const q = Math.hypot((h.x - x) * .8, h.y - y); if (q < d) { d = q; best = h; } } return best; },
+        ring: h => { svg.querySelector('.ring')?.remove(); if (!h) return; const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); c.setAttribute('class', 'ring'); c.setAttribute('cx', h.x); c.setAttribute('cy', h.y); c.setAttribute('r', 11); svg.append(c); },
         clear: () => els.forEach(e => e.classList.remove('now', 'ok', 'bad')),
         pos: t => {
           const s = lines.find(l => t >= l.t0 && t < l.t1) || (t < lines[0].t0 ? lines[0] : lines.at(-1));
