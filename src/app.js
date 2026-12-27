@@ -5,6 +5,8 @@
   const main = $('#main');
   const U = !!window.UNTERRICHT; // Version für die Klavierstunde: nur die hochgeladenen Stücke, keine Lektionen und Stufen
   if (window.PWA && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+  // Der Service Worker schaltet mehrere Rechenkerne für den Notenleser frei. Das gilt erst nach einmal Neuladen, am Anfang stört das nicht.
+  if (window.UNTERRICHT && window.PWA && !window.crossOriginIsolated && navigator.serviceWorker) navigator.serviceWorker.addEventListener('controllerchange', () => { try { if ($('.practice,.form,dialog[open]') || sessionStorage.getItem('unterricht.kerne')) return; sessionStorage.setItem('unterricht.kerne', '1'); location.reload(); } catch { /* geht auch so, nur langsamer */ } });
   const who = KL.profiles.current();
   if (!who) return KL.profiles.gate(); // nach der Wahl lädt die Seite neu
   KL.profiles.button();
@@ -202,7 +204,7 @@
       <h2>Wer spielt was?</h2><div class="list">${d.tracks.map((t, i) => `<label class="item track"><span><strong>${esc(t.name)}</strong> <span class="soft">${t.n.length} ${t.n.length === 1 ? 'Ton' : 'Töne'}</span></span><select data-role="${i}">${roles.map(([k, x]) => `<option value="${k}" ${k === d.roles[i] ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`).join('')}</div>
       <label class="check" id="i-foldrow"><input type="checkbox" id="i-fold" ${d.fold ? 'checked' : ''}><span id="i-foldt"></span></label>
       <p class="err" id="i-err" role="alert"></p><div class="row"><button class="main" id="i-go">${U ? 'Speichern' : 'Speichern und üben'}</button><button id="i-no">Abbrechen</button><button id="i-mid">Als MIDI-Datei speichern</button></div>
-      <h2 style="margin-top:30px">Vorschau</h2>${d.pdf ? `<p class="soft" id="i-pdf">Aus dem PDF gelesen. Vergleiche die Vorschau mit deinen Noten.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>${n > d.doubt.length ? ', dort ging der Rhythmus nicht auf' : ''}.` : ''}</p>` : ''}${d.shots ? '<p class="soft" id="i-shot">Aus dem Foto gelesen. Vergleiche die Vorschau mit deinen Noten, beim Lesen können Fehler passieren.</p><div class="shots" id="i-shots"></div>' : ''}<p class="soft" id="i-info"></p><div id="i-score"></div></div>`;
+      <h2 style="margin-top:30px">Vorschau</h2>${d.pdf ? `<p class="soft" id="i-pdf">Aus dem PDF gelesen. Vergleiche die Vorschau mit deinen Noten.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>${n > d.doubt.length ? ', dort ging der Rhythmus nicht auf' : ''}.` : ''}</p>` : ''}${d.shots ? `<p class="soft" id="i-shot">Aus dem Foto gelesen. Vergleiche die Vorschau mit deinen Noten, beim Lesen können Fehler passieren.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).map(Number).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>, dort geht der Rhythmus nicht auf.` : ''}</p><div class="shots" id="i-shots"></div>` : ''}<p class="soft" id="i-info"></p><div id="i-score"></div></div>`;
     if (d.shots) pictures($('#i-shots'), d.shots);
     let piece = null;
     const show = async () => {
@@ -295,9 +297,10 @@
       <div class="shots edit" id="u-shots"></div><div class="row" id="u-act"><label class="btn pick">Weitere Seite<input type="file" accept="image/*" ${touch ? 'capture="environment"' : 'multiple'}></label></div>
       <p class="soft" id="u-wait" role="status"></p><p class="err" id="i-err" role="alert"></p>
       <div class="row">${KL.photo.ready ? '<button class="main" id="u-read">Noten auslesen</button>' : ''}<button id="u-save" class="${KL.photo.ready ? '' : 'main'}">${KL.photo.ready ? 'Nur als Foto speichern' : 'Speichern'}</button><button id="u-no">Abbrechen</button></div>
-      <p class="soft" style="margin-top:14px;max-width:68ch">${KL.photo.ready ? 'Ausgelesene Noten kann die App beim Üben prüfen. Als Foto gespeichert zeigt sie die Seite nur an.' : 'Die App zeigt die Seite beim Üben an. Prüfen kann sie nur Noten aus einer PDF-, MusicXML- oder MIDI-Datei.'}</p></div>`;
+      <p class="soft" style="margin-top:14px;max-width:68ch">${KL.photo.ready ? 'Ausgelesene Noten kann die App beim Üben prüfen. Als Foto gespeichert zeigt sie die Seite nur an.<span id="u-size"></span>' : 'Die App zeigt die Seite beim Üben an. Prüfen kann sie nur Noten aus einer PDF-, MusicXML- oder MIDI-Datei.'}</p></div>`;
     const err = t => { if ($('#i-err')) $('#i-err').textContent = t; }, draw = () => { pictures($('#u-shots'), d.shots); $$('#u-shots img').forEach((m, i) => { const f = document.createElement('figure'), b = document.createElement('button'); m.replaceWith(f); b.textContent = `Seite ${i + 1} entfernen`; b.onclick = () => { if (!job) { d.shots.splice(i, 1); draw(); } }; f.append(m, b); }); $('#u-save').disabled = !d.shots.length; if ($('#u-read')) $('#u-read').disabled = !d.shots.length; };
     const title = () => $('#u-title').value.trim(); draw(); main.scrollTop = 0;
+    if (KL.photo.ready) KL.photo.loaded().then(x => { if (!x && $('#u-size')) $('#u-size').textContent = ` Beim ersten Auslesen lädt die App rund ${KL.photo.MB} MB, am besten im WLAN.`; });
     $('#u-act input').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; err(''); try { for (const f of fs) d.shots.push(await KL.shots.shrink(f)); if ($('#u-shots')) draw(); } catch (x) { err(x.user ? x.message : 'Dieses Bild liess sich nicht lesen.'); } };
     $('#u-no').onclick = () => { job?.abort(); manage(); };
     $('#u-save').onclick = async () => {
@@ -306,12 +309,12 @@
       S.own = d.id ? S.own.map(o => o.id === x.id ? x : o) : [...S.own, x]; save(); manage(`„${x.title}“ ist gespeichert.`);
     };
     if ($('#u-read')) $('#u-read').onclick = async () => {
-      const me = job = new AbortController(), b = $('#u-read'); b.disabled = true; err('');
+      const me = job = new AbortController(), b = $('#u-read'); b.disabled = true; err(''); awake(true);
       try {
         const r = await KL.photo.read(d.shots, t => { if (job === me && $('#u-wait')) $('#u-wait').textContent = t; }, me.signal); if (job !== me || !$('#u-read')) return;
-        importer({ ...r, title: title() || r.title || 'Mein Stück', shots: d.shots, photos: d.shots.length, newId: d.newId, ...(d.id && { id: d.id }) });
+        importer({ ...r, title: title() || 'Mein Stück', shots: d.shots, photos: d.shots.length, newId: d.newId, ...(d.id && { id: d.id }) });
       } catch (e) { if (job === me && $('#u-read')) { err((e.user ? e.message : 'Die Noten liessen sich nicht auslesen.') + ' Du kannst die Seite trotzdem als Foto speichern.'); $('#u-wait').textContent = ''; b.disabled = false; } }
-      if (job === me) job = null;
+      if (job === me) { job = null; if (!P) awake(false); }
     };
   };
   addEventListener('hashchange', () => KL.photo.stop());
