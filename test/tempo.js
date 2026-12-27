@@ -3,9 +3,22 @@ const { chromium } = require(process.env.PW || 'playwright-core'), path = requir
 const shots = process.argv[2];
 (async () => {
   // Über http wie im Netz: Bei file:// ist der Speicher nach einem Seitenwechsel im Testbrowser manchmal leer
-  const srv = http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end(fs.readFileSync(path.join(__dirname, '../dist/klavierstunde.html'))); }); await new Promise(r => srv.listen(0, r));
+  const srv = http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end(fs.readFileSync(path.join(__dirname, '../dist', q.url.startsWith('/unterricht') ? 'unterricht.html' : 'klavierstunde.html'))); }); await new Promise(r => srv.listen(0, r));
   const b = await chromium.launch({ executablePath: process.env.CHROME, args: ['--autoplay-policy=no-user-gesture-required'] });
-  await Promise.all([['laptop', 1366, 768], ['handy', 412, 800], ['handy-quer', 800, 360]].map(async ([name, width, height]) => {
+  // Unterricht-Version: Dort ist die Steigerung aus, bis man ein Ziel wählt; Stufen gibt es keine
+  const unterricht = async () => {
+    const pg = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage(), errs = []; pg.on('pageerror', e => errs.push(e.stack));
+    await pg.addInitScript(() => { const k = { name: 'KONTROL S49', type: 'input', state: 'connected', open: async () => {} }; navigator.requestMIDIAccess = async () => ({ inputs: new Map([['1', k]]) });
+      window.send = (m, v) => k.onmidimessage({ data: [v ? 144 : 128, m, v], timeStamp: performance.now() }); localStorage['unterricht.v1'] ??= JSON.stringify({ own: [{ id: 'own-1', title: 'Probe', chords: 'C | G', ts: 4, tempo: 180, pattern: 'block' }] }); });
+    await pg.goto(`http://localhost:${srv.address().port}/unterricht`);
+    await pg.evaluate(() => { const c = KL.audio, o = c.click, p = KL.custom({ id: 'own-1', title: 'Probe', chords: 'C | G', ts: 4, tempo: 180, pattern: 'block' }); let last = 0; window.starts = [];
+      c.click = (t, s) => { o(t, s); if (t - last > 2.2 || !last) { const v = +document.querySelector('#spd').value, sp = 60 / (180 * v); starts.push(v); for (const n of KL.flatten(p)) { const when = t + (4 + n.t) * sp, iv = setInterval(() => { if (c.heard() >= when) { clearInterval(iv); send(n.midi, 90); setTimeout(() => send(n.midi, 0), 60); } }, 2); } } last = t; }; });
+    await pg.locator('[data-open]').first().click(); await pg.waitForSelector('#score svg'); await pg.click('[data-mode="play"]'); await pg.waitForTimeout(200); A.deepEqual([await pg.inputValue('#goal'), await pg.inputValue('#spd')], ['0', '1']);
+    await pg.selectOption('#goal', '0.8'); await pg.waitForTimeout(200); A.equal(await pg.inputValue('#spd'), '0.6'); await pg.click('#run');
+    await pg.waitForFunction(() => /Zieltempo erreicht/.test(document.querySelector('.result h2')?.textContent), null, { timeout: 60000 }); A.deepEqual(await pg.evaluate(() => starts), [.6, .7, .8]);
+    A.doesNotMatch(await pg.textContent('.result'), /Weiter/); A.ok(!await pg.evaluate(() => JSON.parse(localStorage['unterricht.v1']).prog['own-1'].stage), 'keine Stufen'); A.deepEqual(errs, []);
+  };
+  await Promise.all([unterricht(), ...[['laptop', 1366, 768], ['handy', 412, 800], ['handy-quer', 800, 360]].map(async ([name, width, height]) => {
     const pg = await (await b.newContext({ viewport: { width, height }, hasTouch: name !== 'laptop' })).newPage(), errs = []; pg.on('pageerror', e => errs.push(e.stack));
     const shot = async n => shots && pg.screenshot({ path: path.join(shots, `${name}-${n}.png`) }), prog = () => pg.evaluate(() => JSON.parse(localStorage['klavierstunde.v1']).prog['ode-bass']?.stage);
     await pg.addInitScript(() => {
@@ -42,6 +55,6 @@ const shots = process.argv[2];
     await pg.selectOption('#goal', '0.8'); await pg.waitForTimeout(200); A.equal(await pg.inputValue('#spd'), '0.6'); await open(); A.deepEqual([await pg.inputValue('#goal'), await pg.inputValue('#spd')], ['0.8', '0.6']);
     await pg.selectOption('#goal', '0'); await pg.waitForTimeout(200); await pg.click('#run'); await result('Das sitzt'); A.ok(!(await row()).includes('Anhalten')); await open(); A.deepEqual([await pg.inputValue('#goal'), await pg.inputValue('#spd')], ['0', '1']);
     A.deepEqual(errs, []);
-  }));
+  })]);
   console.log('Temposteigerung in Ordnung'); await b.close(); srv.close();
 })().catch(e => { console.error(e); process.exit(1); });
