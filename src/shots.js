@@ -1,8 +1,8 @@
-// Fotos der Noten: liegen in IndexedDB statt im localStorage, weil sie dafür zu gross sind. Nur die Unterricht-Version nutzt das.
+// Fotos der Noten: liegen in IndexedDB statt im localStorage, weil sie dafür zu gross sind. Beide Versionen haben eine eigene Ablage, weil sie sich die Adresse teilen.
 // Ein Eintrag pro Stück: Schlüssel „Profil/Stück“, Wert ist die Liste der Seiten als JPEG.
 (() => {
   let db = null;
-  const open = () => db ??= new Promise((ok, no) => { const r = indexedDB.open('unterricht', 1); r.onupgradeneeded = () => r.result.createObjectStore('fotos'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); r.onblocked = () => no(new Error('blockiert')); }).catch(e => { db = null; throw e; });
+  const open = () => db ??= new Promise((ok, no) => { const r = indexedDB.open(window.UNTERRICHT ? 'unterricht' : 'klavierstunde', 1); r.onupgradeneeded = () => r.result.createObjectStore('fotos'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); r.onblocked = () => no(new Error('blockiert')); }).catch(e => { db = null; throw e; });
   const run = async (mode, f) => { const d = await open(); return new Promise((ok, no) => { const t = d.transaction('fotos', mode), r = f(t.objectStore('fotos')); t.oncomplete = () => ok(r?.result); t.onerror = t.onabort = () => no(t.error); }); };
   const get = key => run('readonly', s => s.get(key)).then(x => x || [], () => []);
   const put = (key, pages) => run('readwrite', s => s.put(pages, key)).then(() => { navigator.storage?.persist?.().catch(() => {}); return true; }, () => false);
