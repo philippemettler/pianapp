@@ -7,6 +7,7 @@
   if (window.PWA && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
   // Der Service Worker schaltet mehrere Rechenkerne für den Notenleser frei. Das gilt erst nach einmal Neuladen, am Anfang stört das nicht.
   if (window.UNTERRICHT && window.PWA && !window.crossOriginIsolated && navigator.serviceWorker) navigator.serviceWorker.addEventListener('controllerchange', () => { try { if ($('.practice,.form,dialog[open]') || sessionStorage.getItem('unterricht.kerne')) return; sessionStorage.setItem('unterricht.kerne', '1'); location.reload(); } catch { /* geht auch so, nur langsamer */ } });
+  if (KL.profiles.setup()) return;
   const who = KL.profiles.current();
   if (!who) return KL.profiles.gate(); // nach der Wahl lädt die Seite neu
   KL.profiles.button();
@@ -193,19 +194,49 @@
   };
 
   // ---------- Import: Hände zuordnen und prüfen ----------
+  // Kreisnoten: Das Foto mit den erkannten Tönen darüber. Antippen korrigiert, die Annahmen zum ganzen Blatt stehen darunter
+  const circles = (box, d, changed) => {
+    const k = d.kreise, DE = { c: 'C', d: 'D', e: 'E', f: 'F', g: 'G', a: 'A', b: 'H' }; let sel = null, adding = false;
+    const label = n => { const { name } = KL.circles.pitch(k, n), l = name[0]; return name[1] === 'b' ? l === 'b' ? 'B' : DE[l] + '♭' : DE[l] + (name[1] === '#' ? '♯' : ''); };
+    const pick = (id, xs, v) => `<select id="${id}">${xs.map(([a, t]) => `<option value="${a}" ${String(a) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+    box.innerHTML = `<p class="soft">Aus dem Foto gelesen, jeder Kreis ist ein Viertel. Stimmt ein Ton nicht, tippe ihn auf dem Foto an.</p>${d.shots ? '<div class="kreise"></div><div class="row" id="k-act"></div>' : ''}
+      <div class="form"><label>Schlüssel${pick('k-clef', [['g', 'Violinschlüssel (rechts von c’)'], ['f', 'Bassschlüssel']], k.clef)}</label>${k.mixed ? `<label>Kreise ohne Kreuz${pick('k-empty', [['hold', 'Ton davor weiter halten'], ['play', 'Neu anschlagen'], ['rest', 'Pause']], k.empty)}</label>` : ''}${k.tinted ? `<label>Farbige Kreise${pick('k-tint', [[-1, 'Schwarze Taste links (♭)'], [1, 'Schwarze Taste rechts (♯)'], [0, 'Weisse Taste']], k.tint)}</label>` : ''}</div>`;
+    const go = () => { draw(); changed(); };
+    const draw = () => {
+      const fs = $$('.kreise figure', box); if (!fs.length) return; $$('.kreise button', box).forEach(b => b.remove());
+      for (const r of k.rows) for (const n of r.notes) { const b = document.createElement('button'); b.style.left = n.x * 100 + '%'; b.style.top = n.y * 100 + '%'; b.textContent = label(n); b.className = [sel?.n === n && 'sel', !n.on && k.empty !== 'play' && 'leer'].filter(Boolean).join(' '); b.setAttribute('aria-label', 'Kreis ' + label(n)); b.onclick = e => { e.stopPropagation(); adding = false; sel = sel?.n === n ? null : { n, r }; draw(); }; fs[r.page]?.append(b); }
+      const act = $('#k-act'), B = (t, f, on) => { const b = document.createElement('button'); b.textContent = t; if (on !== undefined) b.setAttribute('aria-pressed', on); b.onclick = f; return b; };
+      if (sel) {
+        const { n, r } = sel, move = v => () => { n.s += v; n.y = KL.circles.yOf(r, n.x, n.s); delete n.a; go(); }, alt = v => () => { n.a = (n.a ?? (n.c ? k.tint : 0)) === v ? 0 : v; go(); }, now = n.a ?? (n.c ? k.tint : 0);
+        act.replaceChildren(B('Höher', move(1)), B('Tiefer', move(-1)), B('♭', alt(-1), now === -1), B('♯', alt(1), now === 1), ...(k.mixed ? [B('Mit Kreuz', () => { n.on = !n.on; go(); }, n.on)] : []), B('Entfernen', () => { r.notes = r.notes.filter(x => x !== n); sel = null; go(); }));
+      } else act.replaceChildren(B(adding ? 'Tippe auf die Stelle im Foto' : 'Kreis hinzufügen', () => { adding = !adding; draw(); }, adding));
+    };
+    if (d.shots) {
+      const wrap = $('.kreise', box), tmp = document.createElement('div'); pictures(tmp, d.shots);
+      wrap.replaceChildren(...[...tmp.children].map((m, page) => { const f = document.createElement('figure'); f.append(m); f.onclick = e => {
+        if (!adding) { if (sel) { sel = null; draw(); } return; }
+        const q = m.getBoundingClientRect(), x = (e.clientX - q.left) / q.width, y = (e.clientY - q.top) / q.height; let best = null;
+        for (const r of k.rows) if (r.page === page) { const s = KL.circles.stepAt(r, x, y), far = Math.max(0, -s, s - 8); if (!best || far < best.far) best = { r, s, far }; }
+        if (!best || best.far > 4) return; const { r, s } = best, n = { x, y: KL.circles.yOf(r, x, s), s, on: true }; r.notes.push(n); adding = false; sel = { n, r }; go();
+      }; return f; }));
+      draw();
+    }
+    $('#k-clef').onchange = e => { k.clef = e.target.value; go(); };
+    if ($('#k-empty')) $('#k-empty').onchange = e => { k.empty = e.target.value; go(); };
+    if ($('#k-tint')) $('#k-tint').onchange = e => { k.tint = +e.target.value; go(); };
+  };
   const importer = src => {
-    const d = { ...src, roles: [...src.roles] }, n = KL.imports.barCount(d), num = v => Math.round(+v);
+    const d = { ...src, roles: [...src.roles], ...(src.kreise && { kreise: structuredClone(src.kreise) }) }, n = KL.imports.barCount(d), num = v => Math.round(+v);
     d.fold ??= !/roland|fp-?\d/i.test(deviceKey());
     const roles = [['r', 'Rechte Hand'], ['l', 'Linke Hand'], ['s', 'Auf beide Hände aufteilen'], ['b', 'App spielt mit'], ['', 'Weglassen']];
     const bars = v => Array.from({ length: n }, (_, i) => `<option value="${i}" ${i === v ? 'selected' : ''}>${i + 1}</option>`).join('');
     main.innerHTML = `<div class="wrap"><h1>${src.id ? 'Song bearbeiten' : 'Song einrichten'}</h1>
       <div class="form"><label>Titel<input id="i-t" value="${esc(d.title)}" maxlength="80"></label><label>Zieltempo (Viertel pro Minute)<input id="i-bpm" type="number" min="30" max="240" value="${d.tempo}"></label>
       <label>Von Takt<select id="i-from">${bars(d.from)}</select></label><label>Bis Takt<select id="i-to">${bars(d.to)}</select></label></div>
-      <h2>Wer spielt was?</h2><div class="list">${d.tracks.map((t, i) => `<label class="item track"><span><strong>${esc(t.name)}</strong> <span class="soft">${t.n.length} ${t.n.length === 1 ? 'Ton' : 'Töne'}</span></span><select data-role="${i}">${roles.map(([k, x]) => `<option value="${k}" ${k === d.roles[i] ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`).join('')}</div>
+      <h2>Wer spielt was?</h2><div class="list">${d.tracks.map((t, i) => `<label class="item track"><span><strong>${esc(t.name)}</strong> <span class="soft" data-count>${t.n.length} ${t.n.length === 1 ? 'Ton' : 'Töne'}</span></span><select data-role="${i}">${roles.map(([k, x]) => `<option value="${k}" ${k === d.roles[i] ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`).join('')}</div>
       <label class="check" id="i-foldrow"><input type="checkbox" id="i-fold" ${d.fold ? 'checked' : ''}><span id="i-foldt"></span></label>
       <p class="err" id="i-err" role="alert"></p><div class="row"><button class="main" id="i-go">${U ? 'Speichern' : 'Speichern und üben'}</button><button id="i-no">Abbrechen</button><button id="i-mid">Als MIDI-Datei speichern</button></div>
-      <h2 style="margin-top:30px">Vorschau</h2>${d.pdf ? `<p class="soft" id="i-pdf">Aus dem PDF gelesen. Vergleiche die Vorschau mit deinen Noten.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>${n > d.doubt.length ? ', dort ging der Rhythmus nicht auf' : ''}.` : ''}</p>` : ''}${d.shots ? `<p class="soft" id="i-shot">Aus dem Foto gelesen. Vergleiche die Vorschau mit deinen Noten, beim Lesen können Fehler passieren.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).map(Number).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>, dort geht der Rhythmus nicht auf.` : ''}</p><div class="shots" id="i-shots"></div>` : ''}<p class="soft" id="i-info"></p><div id="i-score"></div></div>`;
-    if (d.shots) pictures($('#i-shots'), d.shots);
+      <h2 style="margin-top:30px">Vorschau</h2>${d.pdf ? `<p class="soft" id="i-pdf">Aus dem PDF gelesen. Vergleiche die Vorschau mit deinen Noten.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>${n > d.doubt.length ? ', dort ging der Rhythmus nicht auf' : ''}.` : ''}</p>` : ''}${d.kreise ? '<div id="i-kreise"></div>' : d.shots ? `<p class="soft" id="i-shot">Aus dem Foto gelesen. Vergleiche die Vorschau mit deinen Noten, beim Lesen können Fehler passieren.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).map(Number).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>, dort geht der Rhythmus nicht auf.` : ''}</p><div class="shots" id="i-shots"></div>` : ''}<p class="soft" id="i-info"></p><div id="i-score"></div></div>`;
     let piece = null;
     const show = async () => {
       const out = KL.imports.outside(d); $('#i-foldrow').hidden = !out; $('#i-foldt').textContent = `${out} ${out === 1 ? 'Ton liegt' : 'Töne liegen'} ausserhalb von 49 Tasten. Um Oktaven in den Bereich verschieben.`;
@@ -217,6 +248,11 @@
       KL.score.render(box, piece, { from: 0, to: k - 1, fingers: S.set.fingers });
     };
     setPreview(show); show();
+    if (d.kreise) circles($('#i-kreise'), d, () => {
+      const r = KL.circles.piece(d.kreise), was = n; if (!r) { $('#i-err').textContent = 'Ohne Kreise gibt es nichts zu spielen.'; $('#i-go').disabled = true; $('#i-score').replaceChildren(); return; }
+      Object.assign(d, { bars: r.bars, tracks: r.tracks, key: r.key }); $('[data-count]').textContent = `${r.tracks[0].n.length} ${r.tracks[0].n.length === 1 ? 'Ton' : 'Töne'}`;
+      if (KL.imports.barCount(d) !== was) { d.title = $('#i-t').value; d.tempo = num($('#i-bpm').value) || d.tempo; d.from = r.from; d.to = r.to; const y = main.scrollTop; importer({ ...d }); main.scrollTop = y; } else show();
+    }); else if (d.shots) pictures($('#i-shots'), d.shots);
     $('#i-from').onchange = e => { d.from = +e.target.value; if (d.to < d.from) $('#i-to').value = d.to = d.from; show(); };
     $('#i-to').onchange = e => { d.to = +e.target.value; if (d.from > d.to) $('#i-from').value = d.from = d.to; show(); };
     $$('[data-role]').forEach(s => s.onchange = () => { d.roles[+s.dataset.role] = s.value; show(); });
@@ -262,8 +298,9 @@
   const pictures = (box, pages) => { box.replaceChildren(...pages.map((b, i) => { const m = new Image(); m.alt = `Seite ${i + 1}`; m.src = URL.createObjectURL(b); m.onload = m.onerror = () => URL.revokeObjectURL(m.src); return m; })); if (!pages.length) box.textContent = 'Das Foto ist auf diesem Gerät nicht mehr vorhanden.'; };
   const rows = (xs, f) => `<div class="blocks">${xs.map(i => `<article class="block piece"><div><h2>${esc(i.title)}</h2><span class="soft">${i.sheet ? 'Nur Foto, ohne Prüfung. ' : ''}${when(i.id)}</span></div>${f(i)}</article>`).join('')}</div>`;
   const pieces = () => {
-    const xs = own();
-    main.innerHTML = `<div class="wrap today"><div class="top"><div><h1>Deine Stücke</h1><p class="soft" id="midihint" style="margin:8px 0 26px;max-width:52ch">${hint()}</p></div></div>${xs.length ? rows(xs, i => `<button class="main ic i-play" data-open="${esc(i.id)}" aria-label="${esc(i.title)} üben">Üben</button>`) : '<section class="empty"><h2>Noch keine Stücke</h2><p class="soft">Fotografiere die Noten aus der Klavierstunde oder lade eine Datei. Hier stehen dann nur diese Stücke.</p><button class="main" id="u-add">Stück hinzufügen</button></section>'}</div>`;
+    const xs = own(), ps = KL.profiles.list();
+    main.innerHTML = `<div class="wrap today">${ps.length > 1 ? `<div class="players" role="group" aria-label="Wer spielt?">${ps.map(p => `<button data-who="${esc(p.id)}" aria-pressed="${p.id === who.id}"><i aria-hidden="true">${esc([...KL.profiles.nameOf(p)][0].toUpperCase())}</i>${esc(KL.profiles.nameOf(p))}</button>`).join('')}</div>` : ''}<div class="top"><div><h1>Deine Stücke</h1><p class="soft" id="midihint" style="margin:8px 0 26px;max-width:52ch">${hint()}</p></div></div>${xs.length ? rows(xs, i => `<button class="main ic i-play" data-open="${esc(i.id)}" aria-label="${esc(i.title)} üben">Üben</button>`) : '<section class="empty"><h2>Noch keine Stücke</h2><p class="soft">Fotografiere die Noten aus der Klavierstunde oder lade eine Datei. Hier stehen dann nur diese Stücke.</p><button class="main" id="u-add">Stück hinzufügen</button></section>'}</div>`;
+    $$('[data-who]').forEach(b => b.onclick = () => { if (b.dataset.who !== who.id) { save(); KL.profiles.use(b.dataset.who); } });
     bindList(); if ($('#u-add')) $('#u-add').onclick = () => { location.hash = 'eigene'; };
   };
   const manage = (note = '') => {
@@ -293,14 +330,14 @@
   // Fotografierte Seiten: auslesen oder nur als Bild speichern
   const photo = d => {
     d.newId ??= 'own-' + Date.now(); let job = null;
-    main.innerHTML = `<div class="wrap"><h1>${d.id ? 'Stück bearbeiten' : 'Fotografierte Noten'}</h1><div class="form"><label>Titel<input id="u-title" value="${esc(d.title)}" maxlength="80" placeholder="Name des Stücks"></label></div>
+    main.innerHTML = `<div class="wrap"><h1>${d.id ? 'Stück bearbeiten' : 'Fotografierte Noten'}</h1><div class="form"><label>Titel<input id="u-title" value="${esc(d.title)}" maxlength="80" placeholder="Name des Stücks"></label><label>Art der Noten<select id="u-kind"><option value="">Automatisch erkennen</option><option value="k">Kreise auf Linien</option><option value="n">Normale Noten</option></select></label></div>
       <div class="shots edit" id="u-shots"></div><div class="row" id="u-act"><label class="btn pick">Weitere Seite<input type="file" accept="image/*" ${touch ? 'capture="environment"' : 'multiple'}></label></div>
       <p class="soft" id="u-wait" role="status"></p><p class="err" id="i-err" role="alert"></p>
-      <div class="row">${KL.photo.ready ? '<button class="main" id="u-read">Noten auslesen</button>' : ''}<button id="u-save" class="${KL.photo.ready ? '' : 'main'}">${KL.photo.ready ? 'Nur als Foto speichern' : 'Speichern'}</button><button id="u-no">Abbrechen</button></div>
-      <p class="soft" style="margin-top:14px;max-width:68ch">${KL.photo.ready ? 'Ausgelesene Noten kann die App beim Üben prüfen. Als Foto gespeichert zeigt sie die Seite nur an.<span id="u-size"></span>' : 'Die App zeigt die Seite beim Üben an. Prüfen kann sie nur Noten aus einer PDF-, MusicXML- oder MIDI-Datei.'}</p></div>`;
-    const err = t => { if ($('#i-err')) $('#i-err').textContent = t; }, draw = () => { pictures($('#u-shots'), d.shots); $$('#u-shots img').forEach((m, i) => { const f = document.createElement('figure'), b = document.createElement('button'); m.replaceWith(f); b.textContent = `Seite ${i + 1} entfernen`; b.onclick = () => { if (!job) { d.shots.splice(i, 1); draw(); } }; f.append(m, b); }); $('#u-save').disabled = !d.shots.length; if ($('#u-read')) $('#u-read').disabled = !d.shots.length; };
+      <div class="row"><button class="main" id="u-read">Noten auslesen</button><button id="u-save">Nur als Foto speichern</button><button id="u-no">Abbrechen</button></div>
+      <p class="soft" style="margin-top:14px;max-width:68ch">Ausgelesene Noten kann die App beim Üben prüfen. Als Foto gespeichert zeigt sie die Seite nur an.<span id="u-size"></span></p></div>`;
+    const err = t => { if ($('#i-err')) $('#i-err').textContent = t; }, draw = () => { pictures($('#u-shots'), d.shots); $$('#u-shots img').forEach((m, i) => { const f = document.createElement('figure'), b = document.createElement('button'); m.replaceWith(f); b.textContent = `Seite ${i + 1} entfernen`; b.onclick = () => { if (!job) { d.shots.splice(i, 1); draw(); } }; f.append(m, b); }); $('#u-save').disabled = !d.shots.length; $('#u-read').disabled = !d.shots.length; };
     const title = () => $('#u-title').value.trim(); draw(); main.scrollTop = 0;
-    if (KL.photo.ready) KL.photo.loaded().then(x => { if (!x && $('#u-size')) $('#u-size').textContent = ` Beim ersten Auslesen lädt die App rund ${KL.photo.MB} MB, am besten im WLAN.`; });
+    if (KL.photo.ready) KL.photo.loaded().then(x => { if (!x && $('#u-size')) $('#u-size').textContent = ` Beim ersten Auslesen normaler Noten lädt die App rund ${KL.photo.MB} MB, am besten im WLAN. Für Kreise braucht es das nicht.`; });
     $('#u-act input').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; err(''); try { for (const f of fs) d.shots.push(await KL.shots.shrink(f)); if ($('#u-shots')) draw(); } catch (x) { err(x.user ? x.message : 'Dieses Bild liess sich nicht lesen.'); } };
     $('#u-no').onclick = () => { job?.abort(); manage(); };
     $('#u-save').onclick = async () => {
@@ -308,10 +345,15 @@
       if (!await KL.shots.put(shotKey(x.id), d.shots)) return err('Das Foto liess sich nicht speichern. Vielleicht ist der Speicher des Geräts voll oder es ist ein privates Fenster.');
       S.own = d.id ? S.own.map(o => o.id === x.id ? x : o) : [...S.own, x]; save(); manage(`„${x.title}“ ist gespeichert.`);
     };
-    if ($('#u-read')) $('#u-read').onclick = async () => {
+    $('#u-read').onclick = async () => {
       const me = job = new AbortController(), b = $('#u-read'); b.disabled = true; err(''); awake(true);
       try {
-        const r = await KL.photo.read(d.shots, t => { if (job === me && $('#u-wait')) $('#u-wait').textContent = t; }, me.signal); if (job !== me || !$('#u-read')) return;
+        const say = t => { if (job === me && $('#u-wait')) $('#u-wait').textContent = t; }, user = m => { throw Object.assign(new Error(m), { user: true }); }, kind = $('#u-kind').value; let r = null;
+        // Zuerst nach Kreisen schauen, das geht schnell; der grosse Notenleser kommt nur für normale Noten
+        const seen = kind === 'n' ? null : await KL.circles.read(d.shots, say); if (job !== me) return;
+        if (seen && (kind === 'k' || seen.every(p => p.circles))) { const i = seen.findIndex(p => !p.rows.length); if (i >= 0) user(`Auf ${seen.length > 1 ? `Seite ${i + 1}` : 'dem Foto'} habe ich keine Kreise auf Notenlinien erkannt. Fotografiere näher, gerade von oben und bei gutem Licht.`); r = KL.circles.piece(KL.circles.sheet(seen)); }
+        else if (!KL.photo.ready) user('Kreisnoten habe ich nicht erkannt. Normale Noten liest nur die Webversion.');
+        r ??= await KL.photo.read(d.shots, say, me.signal); if (job !== me || !$('#u-read')) return;
         importer({ ...r, title: title() || 'Mein Stück', shots: d.shots, photos: d.shots.length, newId: d.newId, ...(d.id && { id: d.id }) });
       } catch (e) { if (job === me && $('#u-read')) { err((e.user ? e.message : 'Die Noten liessen sich nicht auslesen.') + ' Du kannst die Seite trotzdem als Foto speichern.'); $('#u-wait').textContent = ''; b.disabled = false; } }
       if (job === me) { job = null; if (!P) awake(false); }

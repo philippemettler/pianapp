@@ -423,5 +423,5 @@
     const tracks = d.tracks.map((t, i) => { const ch = i % 15 + (i % 15 > 8); return chunk([[0, 0, [255, 3, ...str(t.name)]], ...t.n.flatMap(([m, on, len]) => [[Math.round(on), 2, [0x90 | ch, m, 80]], [Math.round(on + len), 1, [0x80 | ch, m, 0]]])]); });
     return Uint8Array.from([77, 84, 104, 100, 0, 0, 0, 6, 0, 1, ...num(tracks.length + 1, 2), ...num(Q, 2)].concat(chunk(head), ...tracks));
   };
-  Object.assign(KL, { imports: { read, readPhotos, outside, barCount, toMidi }, imported });
+  Object.assign(KL, { imports: { read, readPhotos, finish, outside, barCount, toMidi }, imported });
 })();

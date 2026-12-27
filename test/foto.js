@@ -6,7 +6,7 @@ const shots = process.argv[2], T = { html: 'text/html', js: 'text/javascript', m
   await new Promise(r => srv.listen(0, r)); const url = `http://localhost:${srv.address().port}/pianapp/unterricht/`;
   const b = await chromium.launch({ executablePath: process.env.CHROME }), c = await b.newContext({ viewport: { width: 412, height: 800 }, hasTouch: true, isMobile: true }), p = await c.newPage(), errs = []; p.on('pageerror', e => errs.push(e.stack)); p.setDefaultTimeout(15000);
   const shot = async s => shots && p.screenshot({ path: path.join(shots, `foto-${s}.png`) }), open = async files => { await p.click('#nav a[href="#eigene"]'); await p.setInputFiles('#i-file', files); await p.waitForFunction(n => document.querySelectorAll('#u-shots img').length === n, files.length); };
-  await p.goto(url); await p.waitForFunction(() => crossOriginIsolated && navigator.serviceWorker.controller); await p.waitForSelector('#u-add');
+  await p.goto(url); await p.waitForSelector('#g-new'); await p.fill('#g-a', 'Anna'); await Promise.all([p.waitForEvent('load'), p.click('#g-new button')]); await p.waitForFunction(() => crossOriginIsolated && navigator.serviceWorker.controller); await p.waitForSelector('#u-add');
   // Abbrechen während des Ladens
   await open([JPG]); await p.waitForFunction(() => /rund 185 MB/.test(document.querySelector('#u-size').textContent)); await shot('1-foto'); await p.click('#u-read'); await p.waitForFunction(() => document.querySelector('#u-wait').textContent); await p.click('#u-no'); await p.waitForTimeout(300); A.equal(await p.isVisible('#u-cam'), true);
   // Zwei Seiten: Die zweite hat dieselben Noten, das Stück ist dann doppelt so lang

@@ -31,6 +31,14 @@ Eine eingebettete Seite geht nicht, weil dort kein Web MIDI freigegeben ist. And
 Zweite App aus denselben Quellen: `docs/unterricht/` (Web) und `dist/unterricht.html`. Sie zeigt nur die Stücke, die für die Klavierstunde fotografiert oder hochgeladen wurden: kein Katalog, keine Lektionen, keine Stufen. Der Schalter ist `window.UNTERRICHT`, in `src/app.js` heisst er `U`; `build.js` setzt ihn und das Menü.
 Beide Versionen teilen sich die Adresse und damit den Speicher. Deshalb beginnen alle Schlüssel hier mit `unterricht.`, und der Service Worker der Hauptversion lässt Unterordner in Ruhe. Fotos liegen in IndexedDB (`unterricht`, `fotos`).
 
+Beim ersten Start gibt man ein oder zwei Namen ein; danach wählt die Person auf der Startseite aus, wer spielt. Die Namen stehen nur im Speicher des Geräts, nie in diesem öffentlichen Repository.
+
+### Kreisnoten
+
+`src/circles.js` liest Anfängerblätter, auf denen die Töne nur Kreise auf fünf Linien sind, direkt aus den Bildpunkten und ohne Notenleser. „Noten auslesen“ schaut zuerst nach Kreisen und startet den Notenleser nur, wenn es keine sind.
+Jeder Kreis ist ein Viertel, gelesen im Violinschlüssel. Gibt es Kreise mit und ohne Kreuz, hält ein Kreis ohne Kreuz den Ton davor. Sind einzelne Kreise farbig, ist die schwarze Taste gemeint. Alle drei Annahmen und jeder Ton lassen sich in der App ändern.
+`test/kreise.js` zeichnet nachgestellte Fotos, `test/kreise.test.js` prüft sie.
+
 ### Notenleser
 
 `docs/unterricht/notenleser/` liest fotografierte Noten im Browser, ohne Server: [homr-ts](https://github.com/qbm5/homr-ts) 0.2.1 (npm `@qbm5/homr-ts`, unverändert), eine Fassung von [homr](https://github.com/liebharc/homr), dazu die Modelle und ONNX Runtime Web 1.27.0. Es ist ein eigenes Programm unter AGPL-3.0 mit Zusatzerlaubnis (`LICENSE`, `LICENSE_EXCEPTION.md`), die Modelle stehen unter CC BY-SA 4.0 (`modelle/MODELS-NOTICE.txt`). PianApp ruft es nur auf (`src/photo.js`) und nennt es in den Einstellungen; beides muss so bleiben.
