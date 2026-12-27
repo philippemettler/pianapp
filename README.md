@@ -13,14 +13,23 @@ Eine eingebettete Seite geht nicht, weil dort kein Web MIDI freigegeben ist. And
 - `src/audio.js`, `midi.js`, `score.js`, `app.js` Klang, Eingang, Noten, Oberfläche
 - `src/roland.js` Metronom eines Roland FP-30X steuern (SysEx, Adressen von Roland nicht dokumentiert)
 - `src/logo.svg` Logo (Kopfzeile, Browser-Tab); `node tools/icons.js` erzeugt daraus die App-Icons `src/icon-*.png`
+- `src/shots.js`, `photo.js` nur für die Unterricht-Version: Fotos der Noten in IndexedDB ablegen; Auslesen von Fotos (noch nicht eingebaut)
 - `src/profiles.js` Profile: Auswahl beim Start (ab zwei Profilen), anlegen, umbenennen, löschen
-- `node build.js` baut die Datei
+- `node build.js` baut beide Versionen
 - `node --test test/*.test.js` prüft Inhalte, Logik und Import; die Notenblätter in `test/pdf` sind selbst geschrieben
 - `PW=<playwright-core> CHROME=<Browser> node test/browser.js [Bildordner]` spielt die App mit simuliertem Keyboard durch
 - `PW=… CHROME=… node test/profiles.js [Bildordner]` prüft die Profile
 - `PW=… CHROME=… node test/import.js [Bildordner]` prüft den Import in der App
 - `PW=… CHROME=… node test/roland.js [Bildordner]` prüft das Klavier-Metronom mit simuliertem FP-30X
+- `PW=… CHROME=… node test/unterricht.js [Bildordner]` prüft die Unterricht-Version, auch neben der installierten Hauptversion und offline
 - `PW=… CHROME=… node test/mobile.js [Bildordner]` prüft die Webversion auf Handy- und Tabletgrösse und offline
+
+## Unterricht-Version
+
+Zweite App aus denselben Quellen: `docs/unterricht/` (Web) und `dist/unterricht.html`. Sie zeigt nur die Stücke, die für die Klavierstunde fotografiert oder hochgeladen wurden: kein Katalog, keine Lektionen, keine Stufen. Der Schalter ist `window.UNTERRICHT`, in `src/app.js` heisst er `U`; `build.js` setzt ihn und das Menü.
+Beide Versionen teilen sich die Adresse und damit den Speicher. Deshalb beginnen alle Schlüssel hier mit `unterricht.`, und der Service Worker der Hauptversion lässt Unterordner in Ruhe. Fotos liegen in IndexedDB (`unterricht`, `fotos`).
+
+## Speicher und Lizenzen
 
 Die App hiess früher „Klavierstunde“. Dateiname und Speicherschlüssel heissen weiter so, damit der Fortschritt erhalten bleibt.
 Fortschritt liegt im localStorage, beim ersten Profil unter `klavierstunde.v1`, bei weiteren unter `klavierstunde.v1.<id>`; die Liste der Profile steht in `klavierstunde.profile`. IDs der Stücke deshalb nicht ändern. Importierte Songs liegen im selben Eintrag unter `own`, mit `tracks` statt `chords`.

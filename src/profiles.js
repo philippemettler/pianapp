@@ -1,7 +1,8 @@
 // Profile auf dem Gerät: jede Person hat einen eigenen Speicherplatz, ohne Konto und Passwort.
 (() => {
   // Das erste Profil behält den ursprünglichen Schlüssel, damit der bisherige Fortschritt bleibt
-  const FIRST = 'klavierstunde.v1', LIST = 'klavierstunde.profile', NOW = 'klavierstunde.aktiv', MAX = 30;
+  // Beide Versionen liegen unter derselben Adresse und teilen den Speicher, deshalb eigene Schlüssel
+  const U = !!window.UNTERRICHT, NS = U ? 'unterricht' : 'klavierstunde', FIRST = NS + '.v1', LIST = NS + '.profile', NOW = NS + '.aktiv', MAX = 30;
   const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
@@ -25,24 +26,24 @@
     return '';
   };
   const rename = (id, name) => check(name, id) || (write(LIST, list().map(p => p.id === id ? { ...p, name } : p)) ? '' : 'Der Name liess sich nicht speichern.');
-  const remove = id => {
+  const remove = async id => {
     const l = list(), active = current()?.id === id; if (l.length < 2) return;
     if (!write(LIST, l.filter(p => p.id !== id))) return;
-    localStorage.removeItem(keyOf(id));
+    localStorage.removeItem(keyOf(id)); if (U) await KL.shots.drop(id);
     if (active) use(null);
   };
 
   const button = () => { const b = $('#who'), p = current(); b.innerHTML = `<span>${esc(p?.name || (list().length > 1 && p ? nameOf(p) : 'Profile'))}</span>`; b.title = 'Profile verwalten'; };
   const manage = (msg = '') => {
     const d = $('#profiles'), l = list(), now = current()?.id;
-    d.innerHTML = `<h2>Profile</h2><p class="soft" style="margin-top:6px">Jedes Profil hat eigenen Fortschritt, eigene Lektionen und eigene Begleitungen. Alles bleibt auf diesem Gerät. Es gibt kein Passwort.</p>
+    d.innerHTML = `<h2>Profile</h2><p class="soft" style="margin-top:6px">Jedes Profil hat ${U ? 'eigene Stücke und eigenen Fortschritt' : 'eigenen Fortschritt, eigene Lektionen und eigene Begleitungen'}. Alles bleibt auf diesem Gerät. Es gibt kein Passwort.</p>
       <div class="profs">${l.map(p => `<div><input data-name="${esc(p.id)}" value="${esc(p.name)}" placeholder="${p.name ? '' : 'Dein Name'}" maxlength="${MAX}" aria-label="Name von ${esc(nameOf(p))}">${p.id === now ? '<span class="soft">Aktiv</span>' : `<button data-use="${esc(p.id)}">Wechseln</button>`}${l.length > 1 ? `<button data-rm="${esc(p.id)}">Löschen</button>` : ''}</div>`).join('')}</div>
       <form id="p-new" class="row"><input id="p-name" placeholder="Name der neuen Person" maxlength="${MAX}" aria-label="Name der neuen Person" autocomplete="off"><button>Profil anlegen</button></form>
       <p class="err" id="p-msg" role="alert">${esc(msg)}</p><div class="row" style="justify-content:flex-end"><button class="main" id="p-ok">Fertig</button></div>`;
     const all = (s, f) => d.querySelectorAll(s).forEach(f);
     all('[data-name]', i => i.onchange = () => { const e = rename(i.dataset.name, i.value.trim()); $('#p-msg').textContent = e; if (e) i.value = l.find(p => p.id === i.dataset.name).name; else { l.find(p => p.id === i.dataset.name).name = i.value.trim(); button(); } });
     all('[data-use]', b => b.onclick = () => use(b.dataset.use));
-    all('[data-rm]', b => b.onclick = () => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Samt Fortschritt löschen?'; return; } remove(b.dataset.rm); button(); manage(); });
+    all('[data-rm]', b => b.onclick = async () => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Samt Fortschritt löschen?'; return; } await remove(b.dataset.rm); button(); manage(); });
     $('#p-new').onsubmit = e => { e.preventDefault(); const i = $('#p-name'), err = add(i.value.trim()); if (err) { $('#p-msg').textContent = err; return; } button(); manage(); };
     $('#p-ok').onclick = () => d.close();
     d.onclose = () => { if (document.body.classList.contains('gate')) current() ? location.reload() : gate(); };
