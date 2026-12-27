@@ -6,7 +6,8 @@
   const U = !!window.UNTERRICHT; // Version für die Klavierstunde: nur die hochgeladenen Stücke, keine Lektionen und Stufen
   if (window.PWA && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
   // Der Service Worker schaltet mehrere Rechenkerne für den Notenleser frei. Das gilt erst nach einmal Neuladen, solange noch niemand etwas angetippt hat, stört das nicht.
-  if (window.PWA && !window.crossOriginIsolated && navigator.serviceWorker) navigator.serviceWorker.addEventListener('controllerchange', () => { try { if (navigator.userActivation?.hasBeenActive || $('.practice,.form,dialog[open]') || sessionStorage.getItem((U ? 'unterricht' : 'klavierstunde') + '.kerne')) return; sessionStorage.setItem((U ? 'unterricht' : 'klavierstunde') + '.kerne', '1'); location.reload(); } catch { /* geht auch so, nur langsamer */ } });
+  let used = false; for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { used = true; }, { once: true, capture: true });
+  if (window.PWA && !window.crossOriginIsolated && navigator.serviceWorker) navigator.serviceWorker.addEventListener('controllerchange', () => { try { if (used || $('.practice,.form,dialog[open]') || sessionStorage.getItem((U ? 'unterricht' : 'klavierstunde') + '.kerne')) return; sessionStorage.setItem((U ? 'unterricht' : 'klavierstunde') + '.kerne', '1'); location.reload(); } catch { /* geht auch so, nur langsamer */ } });
   if (KL.profiles.setup()) return;
   const who = KL.profiles.current();
   if (!who) return KL.profiles.gate(); // nach der Wahl lädt die Seite neu
