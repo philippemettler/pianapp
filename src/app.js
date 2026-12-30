@@ -98,7 +98,7 @@
 
   const settings = () => {
     const d = $('#settings'), s = S.set;
-    d.innerHTML = `<h2>Einstellungen</h2><p class="soft" style="margin-top:6px">${hint()}</p><div class="form">
+    d.innerHTML = `<h2>Einstellungen</h2><p class="soft" style="margin-top:6px">${hint()}</p>${KL.profiles.other && `<div class="row" style="margin-top:14px">${KL.profiles.other}</div>`}<div class="form">
       <label>MIDI-Eingang<select id="s-in"><option value="auto">Automatisch</option>${(MI.all || []).map(n => `<option ${n === s.input ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
       <label class="check"><input type="checkbox" id="s-snd" ${soundOn() ? 'checked' : ''}> App spielt den Klavierklang für ${MI.names.length ? esc(MI.names[0]) : 'Maus und Tasten'}</label>
       <label>Lautstärke des Klavierklangs<input type="range" id="s-vol" min="0" max="1" step=".05" value="${s.volume}"></label>

@@ -53,6 +53,17 @@ const shots = process.argv[2], T = { html: 'text/html', js: 'text/javascript', p
     A.equal(await p.evaluate(() => Object.keys(localStorage).some(k => k.startsWith('klavierstunde'))), false, 'Speicher der Hauptversion bleibt unberührt');
     await c.close(); console.log(n, 'in Ordnung');
   }));
+  // Hin und her wechseln: aus den Einstellungen, beim ersten Start und bei der Wahl der Person
+  await Promise.all([['laptop', 1366, 768], ['handy', 412, 800], ['klein', 360, 640], ['handy-quer', 800, 360]].map(async ([n, width, height]) => {
+    const c = await b.newContext({ viewport: { width, height }, deviceScaleFactor: 2 }), p = await c.newPage(); p.setDefaultTimeout(10000); p.on('pageerror', e => errs.push(e.stack));
+    const titel = t => p.waitForFunction(t => document.title === t && window.KL?.profiles, t), foto = async s => { A.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${n} ${s}: seitliches Scrollen`); if (shots) await p.screenshot({ path: path.join(shots, `${n}-${s}.png`) }); };
+    await p.goto(root); await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForFunction(() => crossOriginIsolated); await p.click('#gear'); await foto('wechsel-1-haupt'); await p.click('#settings [data-other]'); await titel('PianApp Unterricht');
+    await p.waitForSelector('#g-new'); await p.evaluate(() => navigator.serviceWorker.ready); await foto('wechsel-2-start'); await p.click('main [data-other]'); await titel('PianApp');
+    await p.evaluate(() => { localStorage['unterricht.profile'] = JSON.stringify([{ id: '1', name: 'Anna' }, { id: '2', name: 'Mia' }]); }); await p.click('#gear'); await p.click('#settings [data-other]'); await titel('PianApp Unterricht');
+    await p.waitForSelector('.person'); await foto('wechsel-3-wahl'); await p.click('main [data-other]'); await titel('PianApp'); await p.goBack(); await titel('PianApp Unterricht');
+    await p.click('.person >> nth=0'); await p.waitForSelector('.players'); await p.click('#gear'); await foto('wechsel-4-unterricht'); await p.click('#settings [data-other]'); await titel('PianApp'); await c.close();
+  }));
+  console.log('Wechsel in Ordnung');
   // Beide Versionen nebeneinander installiert, offline
   const c = await b.newContext(), p = await c.newPage(); p.on('pageerror', e => errs.push(e.stack)); await p.goto(root); await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForFunction(() => navigator.serviceWorker.controller);
   await p.goto(url); A.equal(await p.title(), 'PianApp Unterricht', 'die Hauptversion fängt den Unterordner nicht ab'); await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForTimeout(500); await c.setOffline(true); srv.closeAllConnections(); srv.close();
