@@ -33,6 +33,9 @@
     if (active) use(null);
   };
 
+  // Wechsel zur anderen Version. Installiert gibt es keine Browserleiste, ohne diesen Link käme man nicht zurück
+  const other = window.PWA ? `<a class="btn" data-other href="${U ? '../' : 'unterricht/'}">Zu ${U ? 'PianApp' : 'PianApp Unterricht'} wechseln</a>` : '';
+
   const button = () => { const b = $('#who'), p = current(); b.innerHTML = `<span>${esc(p?.name || (list().length > 1 && p ? nameOf(p) : 'Profile'))}</span>`; b.title = 'Profile verwalten'; };
   const manage = (msg = '') => {
     const d = $('#profiles'), l = list(), now = current()?.id;
@@ -51,7 +54,7 @@
   };
   const gate = () => {
     document.body.classList.add('gate');
-    $('#main').innerHTML = `<div class="wrap today"><div class="top"><h1>Wer übt heute?</h1><button id="g-edit">Profile verwalten</button></div><div class="people">${list().map(p => `<button class="person" data-who="${esc(p.id)}"><i aria-hidden="true">${esc([...nameOf(p)][0].toUpperCase())}</i><h2>${esc(nameOf(p))}</h2></button>`).join('')}</div></div>`;
+    $('#main').innerHTML = `<div class="wrap today"><div class="top"><h1>Wer übt heute?</h1><div class="row">${other}<button id="g-edit">Profile verwalten</button></div></div><div class="people">${list().map(p => `<button class="person" data-who="${esc(p.id)}"><i aria-hidden="true">${esc([...nameOf(p)][0].toUpperCase())}</i><h2>${esc(nameOf(p))}</h2></button>`).join('')}</div></div>`;
     document.querySelectorAll('[data-who]').forEach(b => b.onclick = () => use(b.dataset.who));
     $('#g-edit').onclick = () => manage();
   };
@@ -60,7 +63,7 @@
     const l = list(); if (!U || l.length > 1 || l[0].name) return false;
     document.body.classList.add('gate'); const has = read(FIRST)?.own?.length;
     $('#main').innerHTML = `<div class="wrap today"><h1>Wer übt hier?</h1><p class="soft" style="margin:8px 0 0;max-width:52ch">Jede Person hat eigene Stücke und wählt sich beim Start selbst aus. Die Namen bleiben auf diesem Gerät.${has ? ' Die Stücke, die schon da sind, gehören danach der ersten Person.' : ''}</p>
-      <form id="g-new"><div class="form"><label>Erste Person<input id="g-a" maxlength="${MAX}" autocomplete="off"></label><label>Zweite Person (freiwillig)<input id="g-b" maxlength="${MAX}" autocomplete="off"></label></div><p class="err" id="g-msg" role="alert"></p><button class="main">Weiter</button></form></div>`;
+      <form id="g-new"><div class="form"><label>Erste Person<input id="g-a" maxlength="${MAX}" autocomplete="off"></label><label>Zweite Person (freiwillig)<input id="g-b" maxlength="${MAX}" autocomplete="off"></label></div><p class="err" id="g-msg" role="alert"></p><div class="row"><button class="main">Weiter</button>${other}</div></form></div>`;
     $('#g-new').onsubmit = e => {
       e.preventDefault(); const a = $('#g-a').value.trim(), b = $('#g-b').value.trim();
       const err = !a ? 'Gib mindestens den ersten Namen ein.' : a.toLowerCase() === b.toLowerCase() ? 'Nimm zwei verschiedene Namen.' : rename(l[0].id, a) || (b ? add(b) : ''); if (err) { $('#g-msg').textContent = err; return; } use(null);
@@ -68,5 +71,5 @@
     return true;
   };
   $('#who').onclick = () => manage();
-  KL.profiles = { setup, list, current, keyOf, nameOf, use, gate, button };
+  KL.profiles = { setup, list, current, keyOf, nameOf, use, gate, button, other };
 })();
