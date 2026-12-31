@@ -34,7 +34,7 @@ h1,h2,h3,p{margin:0}h1{font-size:clamp(28px,3.2vw,38px);line-height:1.1;font-wei
 button,select,input,textarea{font:inherit;color:inherit}
 button,.btn{min-height:44px;padding:0 16px;border:0;border-radius:12px;background:var(--fill);font-weight:600;cursor:pointer}button:hover,.btn:hover{background:#dcdfe5}
 button.main,.btn.main{background:var(--accent);color:#fff}button.main:hover,.btn.main:hover{background:#1c48c4}button:disabled{opacity:.4;cursor:default}
-.btn{display:inline-flex;align-items:center}.btn.main:focus-within{outline:3px solid var(--r);outline-offset:2px}
+.btn{display:inline-flex;align-items:center}a.btn{color:inherit;text-decoration:none}.btn.main:focus-within{outline:3px solid var(--r);outline-offset:2px}
 /* Knopf nur mit Zeichen; der Text bleibt für Vorleseprogramme */
 .sq{width:44px;padding:0;font-size:0;gap:0;flex:none}
 select,input:not([type=range],[type=checkbox]),textarea{min-height:46px;border:1px solid #868d99;border-radius:12px;padding:9px 12px;background:#fff;width:100%}
@@ -101,7 +101,7 @@ svg text.finger,svg text.chord,svg text.barno{stroke:none}svg .finger{font:12px 
 dialog{border:0;border-radius:24px;padding:28px;width:min(560px,94vw);color:var(--ink);box-shadow:0 20px 70px #14171f47}dialog::backdrop{background:#14171f59}dialog .form{grid-template-columns:1fr}dialog label.check{display:flex;gap:10px;align-items:center}
 /* Profile */
 .profs{display:grid;gap:10px;margin:18px 0}.profs>div{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.profs input{flex:1 1 150px;width:auto}#p-new{border-top:1px solid var(--line);padding-top:16px}#p-new input{flex:1 1 180px;width:auto}#p-msg{min-height:1.5em;margin:6px 0}
-.gate header{min-height:72px}.gate #nav,.gate #piano,.gate #gear,.gate #who{display:none}
+.gate header{min-height:72px}.gate .today .top .row{flex-wrap:wrap}.gate #nav,.gate #piano,.gate #gear,.gate #who{display:none}
 .people{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:16px;margin-top:32px}.person{display:grid;gap:18px;justify-items:start;align-content:start;padding:22px;border-radius:20px;background:#fff;box-shadow:var(--card);text-align:left}.person:hover{background:#fff;box-shadow:0 0 0 2px var(--accent)}.person h2{overflow-wrap:anywhere;max-width:100%}.person i{width:52px;height:52px;border-radius:14px;background:var(--tint);color:var(--accent);font:700 22px/52px var(--font);text-align:center}
 /* Import */
 #drop{border:2px dashed #b3b9c5;border-radius:20px;background:#fff;padding:22px;margin:22px 0 36px;display:grid;gap:10px;justify-items:start}#drop.over{border-color:var(--accent);background:var(--tint)}#drop p{max-width:68ch}#drop .err:empty{display:none}
@@ -2093,6 +2093,9 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
     if (active) use(null);
   };
 
+  // Wechsel zur anderen Version. Installiert gibt es keine Browserleiste, ohne diesen Link käme man nicht zurück
+  const other = window.PWA ? `<a class="btn" data-other href="${U ? '../' : 'unterricht/'}">Zu ${U ? 'PianApp' : 'PianApp Unterricht'} wechseln</a>` : '';
+
   const button = () => { const b = $('#who'), p = current(); b.innerHTML = `<span>${esc(p?.name || (list().length > 1 && p ? nameOf(p) : 'Profile'))}</span>`; b.title = 'Profile verwalten'; };
   const manage = (msg = '') => {
     const d = $('#profiles'), l = list(), now = current()?.id;
@@ -2111,7 +2114,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
   };
   const gate = () => {
     document.body.classList.add('gate');
-    $('#main').innerHTML = `<div class="wrap today"><div class="top"><h1>Wer übt heute?</h1><button id="g-edit">Profile verwalten</button></div><div class="people">${list().map(p => `<button class="person" data-who="${esc(p.id)}"><i aria-hidden="true">${esc([...nameOf(p)][0].toUpperCase())}</i><h2>${esc(nameOf(p))}</h2></button>`).join('')}</div></div>`;
+    $('#main').innerHTML = `<div class="wrap today"><div class="top"><h1>Wer übt heute?</h1><div class="row">${other}<button id="g-edit">Profile verwalten</button></div></div><div class="people">${list().map(p => `<button class="person" data-who="${esc(p.id)}"><i aria-hidden="true">${esc([...nameOf(p)][0].toUpperCase())}</i><h2>${esc(nameOf(p))}</h2></button>`).join('')}</div></div>`;
     document.querySelectorAll('[data-who]').forEach(b => b.onclick = () => use(b.dataset.who));
     $('#g-edit').onclick = () => manage();
   };
@@ -2120,7 +2123,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
     const l = list(); if (!U || l.length > 1 || l[0].name) return false;
     document.body.classList.add('gate'); const has = read(FIRST)?.own?.length;
     $('#main').innerHTML = `<div class="wrap today"><h1>Wer übt hier?</h1><p class="soft" style="margin:8px 0 0;max-width:52ch">Jede Person hat eigene Stücke und wählt sich beim Start selbst aus. Die Namen bleiben auf diesem Gerät.${has ? ' Die Stücke, die schon da sind, gehören danach der ersten Person.' : ''}</p>
-      <form id="g-new"><div class="form"><label>Erste Person<input id="g-a" maxlength="${MAX}" autocomplete="off"></label><label>Zweite Person (freiwillig)<input id="g-b" maxlength="${MAX}" autocomplete="off"></label></div><p class="err" id="g-msg" role="alert"></p><button class="main">Weiter</button></form></div>`;
+      <form id="g-new"><div class="form"><label>Erste Person<input id="g-a" maxlength="${MAX}" autocomplete="off"></label><label>Zweite Person (freiwillig)<input id="g-b" maxlength="${MAX}" autocomplete="off"></label></div><p class="err" id="g-msg" role="alert"></p><div class="row"><button class="main">Weiter</button>${other}</div></form></div>`;
     $('#g-new').onsubmit = e => {
       e.preventDefault(); const a = $('#g-a').value.trim(), b = $('#g-b').value.trim();
       const err = !a ? 'Gib mindestens den ersten Namen ein.' : a.toLowerCase() === b.toLowerCase() ? 'Nimm zwei verschiedene Namen.' : rename(l[0].id, a) || (b ? add(b) : ''); if (err) { $('#g-msg').textContent = err; return; } use(null);
@@ -2128,7 +2131,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
     return true;
   };
   $('#who').onclick = () => manage();
-  KL.profiles = { setup, list, current, keyOf, nameOf, use, gate, button };
+  KL.profiles = { setup, list, current, keyOf, nameOf, use, gate, button, other };
 })();
 
 (() => {
@@ -2231,7 +2234,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
 
   const settings = () => {
     const d = $('#settings'), s = S.set;
-    d.innerHTML = `<h2>Einstellungen</h2><p class="soft" style="margin-top:6px">${hint()}</p><div class="form">
+    d.innerHTML = `<h2>Einstellungen</h2><p class="soft" style="margin-top:6px">${hint()}</p>${KL.profiles.other && `<div class="row" style="margin-top:14px">${KL.profiles.other}</div>`}<div class="form">
       <label>MIDI-Eingang<select id="s-in"><option value="auto">Automatisch</option>${(MI.all || []).map(n => `<option ${n === s.input ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
       <label class="check"><input type="checkbox" id="s-snd" ${soundOn() ? 'checked' : ''}> App spielt den Klavierklang für ${MI.names.length ? esc(MI.names[0]) : 'Maus und Tasten'}</label>
       <label>Lautstärke des Klavierklangs<input type="range" id="s-vol" min="0" max="1" step=".05" value="${s.volume}"></label>

@@ -30,6 +30,7 @@ Eine eingebettete Seite geht nicht, weil dort kein Web MIDI freigegeben ist. And
 ## Unterricht-Version
 
 Zweite App aus denselben Quellen: `docs/unterricht/` (Web) und `dist/unterricht.html`. Sie zeigt nur die Stücke, die für die Klavierstunde fotografiert oder hochgeladen wurden: kein Katalog, keine Lektionen, keine Stufen. Der Schalter ist `window.UNTERRICHT`, in `src/app.js` heisst er `U`; `build.js` setzt ihn und das Menü.
+In der Webversion führt „Zu … wechseln“ (`other` in `src/profiles.js`) von einer Version zur anderen: in den Einstellungen, bei der Wahl der Person und beim ersten Start der Unterricht-Version.
 Beide Versionen teilen sich die Adresse und damit den Speicher. Deshalb beginnen alle Schlüssel hier mit `unterricht.`, und der Service Worker der Hauptversion lässt Unterordner in Ruhe. Fotos liegen in IndexedDB (`unterricht`, `fotos`).
 
 Beim ersten Start gibt man ein oder zwei Namen ein; danach wählt die Person auf der Startseite aus, wer spielt. Die Namen stehen nur im Speicher des Geräts, nie in diesem öffentlichen Repository.
