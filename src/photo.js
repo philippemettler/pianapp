@@ -5,7 +5,7 @@
   const ready = !!(window.PWA && window.Worker && window.WebAssembly && window.caches), fail = m => { throw Object.assign(new Error(m), { user: true }); };
   let stop = () => {};
   const loaded = async () => { try { return (await caches.keys()).some(k => k.startsWith('beatscribe-homr-models')); } catch { return false; } };
-  const read = async (pages, say, signal) => {
+  const read = async (pages, say, signal, plain) => {
     stop(); const url = new URL(BASE, location.href).href, w = new Worker(BASE + 'homr-ts.worker.js', { type: 'module' }); let onmsg = () => {}, no;
     const broken = new Promise((_, n) => { no = n; }); broken.catch(() => {});
     const end = () => { w.terminate(); no(new Error('abgebrochen')); if (stop === end) stop = () => {}; }; stop = end; signal?.addEventListener('abort', end);
@@ -28,7 +28,7 @@
           return m.type === 'result' ? m.musicxml : undefined;
         }));
       }
-      return KL.imports.readPhotos(xml);
+      return KL.imports.readPhotos(xml, plain);
     } finally { signal?.removeEventListener('abort', end); end(); }
   };
   // Wortlaut nach den Lizenzbedingungen von homr und seinen Modellen

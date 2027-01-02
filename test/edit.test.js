@@ -38,3 +38,21 @@ test('Taktart: Auftakt bleibt vor dem ersten Taktstrich', () => {
   A.deepEqual(M([[1920, '4/4', 3]], L([60, 3, 1], ...[4, 5, 6, 7, 8, 9].map(t => [60, t, 1])), '3/4'), [[[1440, '3/4', 3]], [2, 3, 4, 5, 6, 7, 8].map(t => [t, 1]), 2]);
   A.deepEqual(M([[480, '1/4', 1], [1440, '3/4', 1]], L([60, 0, 1], [60, 1, 3]), '4/4'), [[[1920, '4/4', 2]], [[3, 1], [4, 3]], 1]);
 });
+
+// ---------- Takt für Takt ----------
+const song = () => ({ bars: [[1920, '4/4', 3]], chords: [[1920, 'G']], doubt: [3], tracks: [{ name: 'r', n: L([60, 0, 1], [62, 3, 2], [64, 5, 1], [65, 8, 4]) }] });
+test('Zuordnen: gelesene Takte auf die Takte im Foto, fehlende bleiben leer', () => {
+  const x = E.remap(song(), [0, null, 1, 2], '4/4'); A.deepEqual(x.bars, [[1920, '4/4', 4]]); A.deepEqual([x.from, x.to], [0, 3]);
+  A.deepEqual(S(x.tracks[0].n), [[60, 0, 1], [62, 3, 1], [64, 9, 1], [65, 12, 4]]); A.deepEqual(x.chords, [[8 * 480, 'G']]); A.deepEqual(x.doubt, [4]);
+  A.deepEqual(S(E.remap(song(), [0, 1, 2], '4/4').tracks[0].n), [[60, 0, 1], [62, 3, 2], [64, 5, 1], [65, 8, 4]]); // übergebundener Ton bleibt ganz
+  A.deepEqual(S(E.remap(song(), [0, 1, 2], '3/4').tracks[0].n), [[60, 0, 1], [64, 4, 1], [65, 6, 3]]);
+  A.deepEqual(E.remap({ bars: [[1920, '4/4', 1]], tracks: [{ n: [] }] }, [null, null], '3/4').bars, [[1440, '3/4', 2]]);
+});
+test('Andere Tonart: gleicher Platz auf den Linien, eigene Vorzeichen bleiben', () => {
+  const m = l => l.map(n => n[0]); A.deepEqual(m(E.rekey(L([65, 0, 1], [60, 1, 1], [61, 2, 1]), 0, 2)), [66, 61, 61]); A.deepEqual(m(E.rekey(L([66, 0, 1], [71, 1, 1]), 1, -1)), [65, 70]);
+});
+test('Anderer Schlüssel: zwölf Stufen verschoben', () => { const m = l => l.map(n => n[0]); A.deepEqual(m(E.reclef(L([64, 0, 1], [77, 1, 1], [66, 2, 1]), -12, 0)), [43, 57, 46]); A.deepEqual(m(E.reclef(L([43, 0, 1]), 12, 0)), [64]); });
+test('Auftakt: Töne des ersten Takts ans Ende und zurück', () => {
+  const x = { bars: [[1920, '4/4', 2]], tracks: [{ n: L([60, 0, 1], [62, 1, .5], [64, 4, 1]) }, { n: [] }] }, t = E.upbeat(x, true); A.deepEqual(S(t[0].n), [[60, 2.5, 1], [62, 3.5, .5], [64, 4, 1]]);
+  A.deepEqual(S(E.upbeat({ ...x, tracks: t }, false)[0].n), S(x.tracks[0].n));
+});

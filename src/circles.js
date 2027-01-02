@@ -39,10 +39,10 @@
   };
 
   // Fünf Linien mit gleichem Abstand
-  const staves = (ls, W, min = W * .008) => {
+  const staves = (ls, W, min = W * .008, max = W * .1) => {
     const cand = [];
     for (const t of ls) for (const u of ls) {
-      const a = Math.max(t.a, u.a), b = Math.min(t.b, u.b); if (u === t || b - a < W * .2) continue; const m = (a + b) / 2, s = u.f(m) - t.f(m); if (s < min || s > W * .1) continue;
+      const a = Math.max(t.a, u.a), b = Math.min(t.b, u.b); if (u === t || b - a < W * .2) continue; const m = (a + b) / 2, s = u.f(m) - t.f(m); if (s < min || s > max) continue;
       const set = [t, u]; let bad = 0;
       for (let k = 2; k < 5; k++) { const prev = set.at(-1), want = prev.f(m) + (prev.f(m) - set[0].f(m)) / (k - 1); let best = null; for (const v of ls) if (!set.includes(v) && v.a < m && v.b > m) { const e = Math.abs(v.f(m) - want) / s; if (e < .22 && (!best || e < best[0])) best = [e, v]; } if (!best) break; bad += best[0]; set.push(best[1]); }
       if (set.length < 5) continue; const as = set.map(l => l.a), bs = set.map(l => l.b), x0 = med(as), x1 = med(bs); if (x1 - x0 < W * .2 || x1 - x0 < s * 6) continue;
@@ -148,7 +148,35 @@
     return { rows, size: size / S, circles: n >= 3 && size > S * .4 && stems / n < .25 && rows.reduce((a, r) => a + r.notes.filter(x => x.score > .7).length, 0) / n > .6, n, stems };
   };
 
-  return { find, turn };
+  // Notenzeilen und Taktstriche auf gewöhnlichen Blättern, für das Durchgehen Takt für Takt. Zeilen, die zusammen erklingen, bilden ein System.
+  // Ergebnis in Anteilen des Bildes: [{ box: [x0, y0, x1, y1], bars: [x, …] }], bars enthält auch Anfang und Ende
+  const systems = img => {
+    const W = img.width, H = img.height, g = new Float32Array(W * H); for (let i = 0; i < g.length; i++) g[i] = img.data[i * 4] * .3 + img.data[i * 4 + 1] * .59 + img.data[i * 4 + 2] * .11;
+    // Linienabstand: häufigste Summe aus schwarzem und weissem Stück entlang der Spalten, dunkel gemessen an der Umgebung
+    const hist = new Float32Array(Math.round(W * .04) + 2), R = Math.round(W * .015);
+    for (let x = 2; x < W; x += 5) { let sum = 0, n = 0, last = -1, on = false; for (let y = 0; y < H; y++) { sum += g[y * W + x]; n++; if (n > 2 * R) { sum -= g[(y - 2 * R) * W + x]; n--; } const c = y - R; if (c < R) continue; const b = g[c * W + x] < sum / n * .88; if (b && !on) { const d = c - last; if (last >= 0 && d < hist.length) hist[d]++; last = c; } on = b; } }
+    let gap = 0; for (let d = Math.max(6, Math.round(W * .004)); d < hist.length - 1; d++) if (hist[d - 1] + hist[d] + hist[d + 1] > hist[gap - 1] + hist[gap] + hist[gap + 1] || !gap) gap = d;
+    const mid = s => s.set[2].f((s.x0 + s.x1) / 2), K = Math.max(3, Math.round(gap * .35)), all = [0, .02, -.02, .04, -.04, .07, -.07].flatMap(t => [K, Math.round(gap * .55)].flatMap(k => staves(lines(g, W, H, t, k), W, gap * .72, gap * 1.35))), rows = [];
+    for (const s of all.sort((a, b) => (b.x1 - b.x0) * b.q - (a.x1 - a.x0) * a.q)) if (!rows.some(r => Math.abs(mid(r) - mid(s)) < gap * 4)) rows.push(s);
+    const size = med(rows.map(r => r.s)), st = rows.filter(r => r.s > size * .6 && r.s < size * 1.6).sort((a, b) => mid(a) - mid(b)).map(x => { const f = flatten(img, W, H, x), lum = f.ch[0].map((v, i) => v * .3 + f.ch[1][i] * .59 + f.ch[2][i] * .11); return { ...x, bars: barlines(lum, f.w).map(f.X) }; });
+    // Einen Strich über die Zeile hinaus verfolgen: Taktstriche verbinden beide Zeilen eines Klaviersystems, Hälse enden vorher
+    const trace = (x, y, d) => { let last = y, miss = 0; for (y += d; y > 2 && y < H - 2 && miss < gap * .5; y += d) { const r = Math.round(y) * W; let m = 1e9, at = x; for (let k = -2; k <= 2; k++) { const v = g[r + Math.round(x) + k]; if (v < m - 2 || v <= m && !k) { m = v; at = Math.round(x) + k; } } const side = Math.min(g[r + at - 6], g[r + at + 6]); if (side - m > side * .1) { last = y; miss = 0; x += Math.sign(at - Math.round(x)) * .5; } else miss++; } return last; };
+    const cols = st.flatMap((s, i) => s.bars.map(x => { const top = s.set[0].f(x), low = s.set[4].f(x), a = trace(x, top, -1), b = trace(x, low, 1); return { i, x, a, b, up: top - a, down: b - low }; }));
+    const long = cols.filter(c => Math.max(c.up, c.down) > gap * 3.5), sys = [];
+    st.forEach((s, i) => {
+      const l = long.filter(c => c.i === i), some = f => { const v = l.filter(c => c[f] > gap * 3.5); return v.length > 1 ? med(v.map(c => c[f])) : 0; }, m = (s.x0 + s.x1) / 2, h = s.set[4].f(m) - s.set[0].f(m);
+      const wide = l.length > 1, a = s.set[0].f(m) - some('up'), b = s.set[4].f(m) + some('down'), xs = wide ? l : cols.filter(c => c.i === i && c.up < gap * .7 && c.down < gap * .7), o = sys.find(o => Math.min(o.b, b) - Math.max(o.a, a) > h * .5);
+      if (o) { o.a = Math.min(o.a, a); o.b = Math.max(o.b, b); o.x0 = Math.min(o.x0, s.x0); o.x1 = Math.max(o.x1, s.x1); o.c.push(...xs); o.wide ||= wide; o.n++; } else sys.push({ a, b, x0: s.x0, x1: s.x1, c: [...xs], wide, n: 1 });
+    });
+    // Gibt es Klaviersysteme, gehören einzelne Zeilen einem anderen Instrument
+    return sys.filter(o => o.wide || !sys.some(x => x.wide)).sort((p, q) => p.a - q.a).map(o => {
+      const xs = []; for (const x of o.c.map(c => c.x).sort((p, q) => p - q)) { const l = xs.at(-1); if (l && x - l.at(-1) < gap * 1.5) l.push(x); else xs.push([x]); }
+      const bars = xs.map(l => (l[0] + l.at(-1)) / 2); if (!bars.length || bars[0] - o.x0 > gap * 3) bars.unshift(o.x0); if (o.x1 - bars.at(-1) > gap * 3) bars.push(o.x1);
+      return { y0: o.a / H, y1: o.b / H, bars: bars.map(x => Math.max(0, Math.min(1, x / W))), wide: o.wide };
+    });
+  };
+
+  return { find, turn, systems };
  };
 
   // ---------- Kreise → Stück ----------
@@ -201,12 +229,13 @@
   const stepAt = (r, x, y) => { const [a, b] = line(r, x); return Math.round((y - a) / (b - a) * 8); };
 
   // Im Hintergrund rechnen, damit die Seite nicht stehen bleibt
-  const { find, turn } = make(), scan = (img, f = 'find') => new Promise(ok => {
-    const here = () => ok(f === 'turn' ? turn(img) : find(img)); let w, url; const end = () => { w?.terminate(); URL.revokeObjectURL(url); };
+  const { find, turn, systems } = make(), scan = (img, f = 'find') => new Promise(ok => {
+    const here = () => ok(({ turn, systems, find })[f](img)); let w, url; const end = () => { w?.terminate(); URL.revokeObjectURL(url); };
     try { url = URL.createObjectURL(new Blob([`const f=(${make})();onmessage=e=>postMessage(f.${f}(e.data))`], { type: 'text/javascript' })); w = new Worker(url); w.onmessage = e => { end(); ok(e.data); }; w.onerror = () => { end(); here(); }; w.postMessage(img); } catch { end(); here(); }
   });
   const pixels = async b => { const m = await createImageBitmap(b), c = document.createElement('canvas'); c.width = m.width; c.height = m.height; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(m, 0, 0); m.close(); const d = g.getImageData(0, 0, c.width, c.height); return { data: d.data, width: d.width, height: d.height }; };
   const upright = async b => scan(await pixels(b), 'turn');
+  const layout = async b => scan(await pixels(b), 'systems');
   const read = async (blobs, say = () => {}) => {
     const out = []; for (const [i, b] of blobs.entries()) {
       say(blobs.length > 1 ? `Seite ${i + 1} von ${blobs.length} wird angesehen …` : 'Seite wird angesehen …');
@@ -214,5 +243,5 @@
     }
     return out;
   };
-  KL.circles = { find, turn, upright, read, sheet, song, piece, pitch, yOf, stepAt };
+  KL.circles = { find, turn, systems, layout, upright, read, sheet, song, piece, pitch, yOf, stepAt };
 })();
