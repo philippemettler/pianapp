@@ -333,7 +333,7 @@
       // Beim Neuzeichnen ist das Notenbild kurz leer; ohne feste Höhe spränge die Seite nach oben
       pause = null; const at = main.scrollTop; box.style.minHeight = box.offsetHeight + 'px'; box.replaceChildren(); view = null; if (!piece) { box.style.minHeight = ''; sel = null; if (fix) bar(); return; }
       const k = Math.min(fix ? 80 : 8, piece.bars.length); $('#i-info').textContent = `${k < piece.bars.length ? `Die ersten ${k} von ${piece.bars.length} Takten` : 'Alle Takte'}, Stufe ${piece.level}.${d.midi ? ' MIDI enthält keine Noten, nur Tasten und Zeiten. Hände und Notenwerte sind deshalb geschätzt.' : ''}`;
-      view = KL.score.render(box, piece, { from: G ? G.i : 0, to: G ? G.i : k - 1, fingers: S.set.fingers }); box.style.minHeight = ''; main.scrollTop = at + line() - was; if (fix) tap(box); // bricht das Notenbild anders um, wandert die Seite mit dem Takt mit
+      view = KL.score.render(box, piece, { from: G ? G.i : 0, to: G ? G.i : k - 1, beats: !!G, fingers: S.set.fingers }); box.style.minHeight = ''; main.scrollTop = at + line() - was; if (fix) tap(box); // bricht das Notenbild anders um, wandert die Seite mit dem Takt mit
     };
     if (G) {
       $('#g-alle').onclick = () => leave();
