@@ -3,7 +3,7 @@ const fs = require('fs'), path = require('path'), R = f => fs.readFileSync(path.
 const N = { c: 0, ds: 3, fs: 6, a: 9 }, safe = s => s.replace(/<\/script/gi, '<\\/script').replace(/\/\/# sourceMappingURL=.*$/m, '');
 const samples = {};
 for (const f of fs.readdirSync(path.join(__dirname, 'samples'))) { const m = /^([A-Z]s?)(\d)\.mp3$/.exec(f); if (m) samples[N[m[1].toLowerCase()] + 12 * (+m[2] + 1)] = fs.readFileSync(path.join(__dirname, 'samples', f)).toString('base64'); }
-const js = ['theory', 'content', 'engine', 'pdfshapes', 'glyphs', 'glyphdata', 'omr', 'pdfload', 'import', 'audio', 'midi', 'roland', 'score', 'edit', 'shots', 'photo', 'circles', 'profiles', 'app'].map(f => R(`src/${f}.js`)).join('\n');
+const js = R('vendor/qrcode.js') + '\n' + ['theory', 'content', 'engine', 'pdfshapes', 'glyphs', 'glyphdata', 'omr', 'pdfload', 'import', 'audio', 'midi', 'roland', 'score', 'edit', 'shots', 'photo', 'circles', 'merge', 'profiles', 'sync', 'app'].map(f => R(`src/${f}.js`)).join('\n');
 // pdf.js wird nur beim PDF-Import gebraucht und liegt deshalb gepackt in der Seite
 const gz = f => require('zlib').gzipSync(fs.readFileSync(path.join(__dirname, 'vendor', f)), { level: 9 }).toString('base64');
 const raw = R('src/index.html').replace('/*LOGO64*/', () => Buffer.from(R('src/logo.svg').trim()).toString('base64')).replace('<!--LOGO-->', () => R('src/logo.svg').trim()).replace('/*CSS*/', () => R('src/style.css').replace('/*FONT*/', fs.readFileSync(path.join(__dirname, 'vendor/instrument-sans.woff2')).toString('base64'))).replace('/*VENDOR*/', () => safe(R('vendor/vexflow-bravura.js')))
@@ -34,3 +34,6 @@ const web = (dir, out, name, short, prefix) => {
 web('docs', out, 'PianApp', 'PianApp', 'klavierstunde');
 web('docs/unterricht', unterricht, 'PianApp Unterricht', 'Unterricht', 'unterricht');
 fs.writeFileSync(path.join(__dirname, 'docs/.nojekyll'), '');
+
+// Der Dienst fürs NAS als eine einzige Datei zum Einfügen: Das Programm steht direkt in der Compose-Datei ($ muss dort doppelt stehen)
+fs.writeFileSync(path.join(__dirname, 'nas/docker-compose.yml'), R('nas/vorlage.yml').replace('#DIENST#', () => R('nas/dienst.js').trim().replaceAll('$', '$$').split('\n').join('\n        ')));
