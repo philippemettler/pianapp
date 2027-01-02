@@ -3,7 +3,7 @@
   const { Renderer, Stave, StaveNote, GhostNote, StaveTie, Tuplet, Voice, Formatter, Accidental, Beam, StaveConnector, Dot, Fraction } = VexFlow;
   KL.score = {
     ready: Promise.all(['30px Bravura', '16px Academico'].map(f => document.fonts.load(f))),
-    render(box, piece, { from = 0, to = piece.bars.length - 1, hands = 'rl', fingers = true } = {}) {
+    render(box, piece, { from = 0, to = piece.bars.length - 1, hands = 'rl', beats, fingers = true } = {}) {
       box.replaceChildren();
       const st = KL.starts(piece), sigOf = i => piece.bars[i].sig || piece.ts + '/4', newSig = i => i > from && sigOf(i) !== sigOf(i - 1);
       const W = Math.max(330, box.clientWidth), H = 240, idx = Array.from({ length: to - from + 1 }, (_, j) => from + j), len = i => st[i + 1] - st[i];
@@ -51,6 +51,11 @@
             });
           });
           (bar.chords || []).forEach(([b, s]) => text(s, xAt(st[i] + b) - 6, y + 18, 'chord'));
+          // Hilfslinien mit Zahl auf jedem Viertel, bei Achteltakten auf jedem Achtel; zuunterst, damit sie keine Note verdecken
+          if (beats) for (let b = 0, u = sigOf(i).endsWith('/8') ? .5 : 1; b < len(i) - 1e-6; b += u) {
+            const bx = xAt(st[i] + b), g = document.createElementNS('http://www.w3.org/2000/svg', 'line'); for (const [k, v] of Object.entries({ x1: bx, x2: bx, y1: y + 40, y2: l + 52, class: 'viertel' })) g.setAttribute(k, v);
+            svg.prepend(g, text(b / u + 1, bx, y + 34, 'zaehl'));
+          }
           text(i + 1, x + 2, y + 18, 'barno').setAttribute('opacity', bar.chords?.length && bi ? 0 : 1);
         });
         lines.push({ bars, t0: st[bars[0]], t1: st[bars.at(-1) + 1], y, h: H, r, l });
