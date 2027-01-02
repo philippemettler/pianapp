@@ -29,17 +29,20 @@ const blatt = () => { // Blatt mit zwei Klavierzeilen zu drei Takten
     // Angaben, dann Ton für Ton
     await p.click('#p-go'); await p.waitForSelector('#f-go'); await shot(2); await fits(); A.deepEqual(await p.evaluate(() => ['t', 'sig', 'key', 'up', 'r', 'l'].map(i => document.getElementById('f-' + i).value)), ['Lied', '4/4', '0', '', 'g', 'f']);
     await p.selectOption('#f-key', '1'); await p.click('#f-go'); await p.waitForSelector('#i-score svg'); await p.waitForSelector('#g-bild canvas'); await shot(3); await fits();
-    A.equal(await takt(), 'Takt 1 von 6'); A.match(await info(), /^Ton 1 von 5\./); A.match(await ton(), /^E, Oktave 4/);
+    A.equal(await takt(), 'Takt 1 von 6');
+    // Viertelstriche: vier Linien, die erste und zweite genau bei den ersten zwei Tönen; neue Töne landen auf der angetippten Linie
+    const striche = () => p.evaluate(() => [...document.querySelectorAll('#i-score .viertel')].map(l => +l.getAttribute('x1')).sort((a, b) => a - b)); A.equal((await striche()).length, 4); A.ok(Math.abs((await striche())[0] - await p.evaluate(() => +document.querySelector('.ring').getAttribute('cx'))) < 1, tag + ': Strich neben dem Ton');
+    A.match(await info(), /^Ton 1 von 5\./); A.match(await ton(), /^E, Oktave 4/);
     await B('Ton stimmt'); A.match(await ton(), /^C, Oktave 3/); await B('Ton stimmt'); A.match(await ton(), /^D/); await B('Höher'); A.match(await ton(), /^E/); await B('Ton stimmt'); await B('Ton stimmt'); A.match(await info(), /^Ton 5/); await B('Ton stimmt');
     A.equal(await takt(), 'Takt 2 von 6'); await B('Zurück'); A.equal(await takt(), 'Takt 1 von 6, bestätigt'); await B('Ganzer Takt stimmt'); A.match(await info(), /Rechte Hand: 3 von 4 Vierteln/); await B('Ganzer Takt stimmt');
     // Später weitermachen
     await p.click('#g-pause'); await p.waitForSelector('[data-edit]'); await p.click('[data-edit]'); await p.waitForSelector('#i-score svg'); const grip = await p.locator('#g-t').count(); if (!grip) await p.click('#g-start'); await p.waitForSelector('#g-bild canvas'); A.equal(await takt(), 'Takt 3 von 6');
     await B('Ganzer Takt stimmt'); A.match(await info(), /ging dieser Takt nicht auf|schau genau hin/); await B('Ganzer Takt stimmt'); await B('Ganzer Takt stimmt');
     // Sechster Takt wurde nicht gelesen: Ton von Hand einfügen
-    A.match(await info(), /keinen Ton gelesen/); await B('Ton einfügen'); const sc = await p.locator('#i-score svg').boundingBox(), c = { x: sc.x + sc.width * .5, y: sc.y + sc.height * .35 }; await p.mouse.click(c.x, c.y); await p.waitForTimeout(200); A.match(await info(), /^Ton 1 von 1/, tag); await shot(4); await B('Ganzer Takt stimmt');
+    A.match(await info(), /keinen Ton gelesen/); await B('Ton einfügen'); const sc = await p.locator('#i-score svg').boundingBox(), c = { x: sc.x + (await striche())[2], y: sc.y + sc.height * .35 }; await p.mouse.click(c.x, c.y); await p.waitForTimeout(200); A.match(await info(), /^Ton 1 von 1/, tag); await shot(4); await B('Ganzer Takt stimmt');
     A.match(await p.textContent('#g-fertig'), /Alle 6 Takte/); await shot(5); await p.click('#i-go'); await p.waitForFunction(() => !document.querySelector('#i-go'));
     const o = await p.evaluate(() => { const k = Object.keys(localStorage).find(k => { try { return JSON.parse(localStorage[k]).own?.length; } catch { return false; } }); return JSON.parse(localStorage[k]).own.at(-1); });
-    A.deepEqual(o.tracks.map((t, i) => o.roles[i]), ['r', 'l']); A.equal(o.key, 1); A.deepEqual(o.tracks[0].n.slice(0, 4).map(n => n[0]), [64, 64, 60, 60]); A.ok(o.tracks[0].n.some(n => n[0] === 66), tag + ': F wird in G-Dur zu Fis'); A.ok(o.tracks.some(t => t.n.some(n => n[1] >= 5 * 1920)));
+    A.deepEqual(o.tracks.map((t, i) => o.roles[i]), ['r', 'l']); A.equal(o.key, 1); A.deepEqual(o.tracks[0].n.slice(0, 4).map(n => n[0]), [64, 64, 60, 60]); A.ok(o.tracks[0].n.some(n => n[0] === 66), tag + ': F wird in G-Dur zu Fis'); A.ok(o.tracks.some(t => t.n.some(n => n[1] === 5 * 1920 + 960)));
     // Notenerkenner fällt aus: leere Takte, von Hand weiter
     await p.goto(p.url().split('#')[0]); await p.waitForSelector('#nav a[href="#eigene"]'); if (f && await p.locator('#nav').isHidden()) await p.click('main button:has-text("Anna")'); await start(false); await p.click('#p-go'); await p.waitForSelector('#f-hint'); await p.click('#f-go'); await p.waitForSelector('#i-score svg'); A.match(await info(), /keinen Ton gelesen/); await shot(6); await fits();
     console.log(tag, 'in Ordnung');

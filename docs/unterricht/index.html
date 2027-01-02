@@ -155,6 +155,7 @@ header strong b{font-weight:400}@media(max-width:480px){header strong b{display:
 @media(max-width:600px){.gefuehrt{padding-top:10px}.gefuehrt #i-fix:not(:empty){padding:8px;margin-top:8px}.gefuehrt #i-fix .row{gap:6px}.gefuehrt #i-fix .row+.row,.gefuehrt #i-fix p{margin-top:6px}.gefuehrt #i-fix button{min-height:38px;padding:0 9px;font-size:13.5px}.gefuehrt #i-value{min-height:38px;height:38px;padding-block:0}}
 .plan{overflow:auto;max-height:66vh;margin:12px 0;border:1px solid var(--line);border-radius:20px;background:#fff}.plan figure{position:relative;margin:0;width:100%;min-width:760px;max-width:1100px;user-select:none}.plan img{display:block;width:100%}.plan .zeile{position:absolute;border:2px solid var(--accent);background:#2457e612;pointer-events:none}.plan .zeile b{position:absolute;top:2px;transform:translateX(6px);font-size:12px;color:#fff;background:var(--accent);border-radius:6px;padding:0 6px}.plan .griff{position:absolute;transform:translate(-50%,-50%);width:54px;height:26px;min-height:0;padding:0;border-radius:13px;background:var(--accent);border:2px solid #fff;touch-action:none;cursor:ns-resize}.plan .strich{position:absolute;transform:translateX(-50%);width:30px;min-height:0;padding:0;background:linear-gradient(#d3273e,#d3273e) center/4px 100% no-repeat;border-radius:0;touch-action:none;cursor:ew-resize}.plan .sel{outline:4px solid #ffb020;outline-offset:-2px;z-index:1}
 @media(max-height:480px){.gefuehrt{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:0 14px;align-items:start}#g-top h2{font-size:17px}.gefuehrt #i-fix{grid-column:1/-1}.gefuehrt #g-ja{order:-1}#g-bild canvas{max-height:44vh}}
+#i-score .viertel{stroke:#2457e6;stroke-opacity:.45;stroke-width:1.2;stroke-dasharray:4 4}#i-score .zaehl{stroke:none;font:600 11px var(--font,sans-serif);fill:#2457e6;text-anchor:middle}
 </style>
 </head>
 <body>
@@ -1683,7 +1684,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
   const { Renderer, Stave, StaveNote, GhostNote, StaveTie, Tuplet, Voice, Formatter, Accidental, Beam, StaveConnector, Dot, Fraction } = VexFlow;
   KL.score = {
     ready: Promise.all(['30px Bravura', '16px Academico'].map(f => document.fonts.load(f))),
-    render(box, piece, { from = 0, to = piece.bars.length - 1, hands = 'rl', fingers = true } = {}) {
+    render(box, piece, { from = 0, to = piece.bars.length - 1, hands = 'rl', beats, fingers = true } = {}) {
       box.replaceChildren();
       const st = KL.starts(piece), sigOf = i => piece.bars[i].sig || piece.ts + '/4', newSig = i => i > from && sigOf(i) !== sigOf(i - 1);
       const W = Math.max(330, box.clientWidth), H = 240, idx = Array.from({ length: to - from + 1 }, (_, j) => from + j), len = i => st[i + 1] - st[i];
@@ -1731,6 +1732,11 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
             });
           });
           (bar.chords || []).forEach(([b, s]) => text(s, xAt(st[i] + b) - 6, y + 18, 'chord'));
+          // Hilfslinien mit Zahl auf jedem Viertel, bei Achteltakten auf jedem Achtel; zuunterst, damit sie keine Note verdecken
+          if (beats) for (let b = 0, u = sigOf(i).endsWith('/8') ? .5 : 1; b < len(i) - 1e-6; b += u) {
+            const bx = xAt(st[i] + b), g = document.createElementNS('http://www.w3.org/2000/svg', 'line'); for (const [k, v] of Object.entries({ x1: bx, x2: bx, y1: y + 40, y2: l + 52, class: 'viertel' })) g.setAttribute(k, v);
+            svg.prepend(g, text(b / u + 1, bx, y + 34, 'zaehl'));
+          }
           text(i + 1, x + 2, y + 18, 'barno').setAttribute('opacity', bar.chords?.length && bi ? 0 : 1);
         });
         lines.push({ bars, t0: st[bars[0]], t1: st[bars.at(-1) + 1], y, h: H, r, l });
@@ -2397,7 +2403,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       <label><span>Zeitversatz ausgleichen${R.ready ? ' (Metronom des Klaviers)' : ''}: <span id="s-lagv">${s[lagKey()] || 0}</span> ms</span><input type="range" id="s-lag" min="-100" max="300" step="10" value="${s[lagKey()] || 0}"><span class="soft">Stelle das höher, wenn die App dich beim Durchspielen als zu spät meldet, obwohl du genau im Klick spielst.</span></label>
       <label class="check"><input type="checkbox" id="s-fin" ${s.fingers ? 'checked' : ''}> Fingersätze in den Noten zeigen</label></div>
       <div class="row"><button id="s-re">Neu verbinden</button><button id="s-exp">Fortschritt sichern</button><label class="btn row" style="cursor:pointer">Sicherung laden<input type="file" id="s-imp" accept=".json" hidden></label><button class="main" id="s-ok">Fertig</button></div>
-      <p class="soft" style="font-size:14px;margin-top:10px">Sichern und Laden gelten für ${KL.profiles.list().length > 1 ? `das Profil „${esc(KL.profiles.nameOf(KL.profiles.current() || who))}“` : 'dein Profil'}. Laden ersetzt dessen Fortschritt.${U ? ' Fotos sind in der Sicherung nicht enthalten.' : ''}</p><p id="s-msg" class="err"></p><p class="soft" id="s-version" style="font-size:14px;margin-top:12px">Version vom 2.1.2027, Nummer d3bb26</p><p class="soft" style="font-size:13px;margin-top:12px">Klavierklang: Salamander Grand Piano von Alexander Holm, CC BY 3.0. Notensatz: VexFlow. Schrift: Instrument Sans.${KL.photo.credit}</p>`;
+      <p class="soft" style="font-size:14px;margin-top:10px">Sichern und Laden gelten für ${KL.profiles.list().length > 1 ? `das Profil „${esc(KL.profiles.nameOf(KL.profiles.current() || who))}“` : 'dein Profil'}. Laden ersetzt dessen Fortschritt.${U ? ' Fotos sind in der Sicherung nicht enthalten.' : ''}</p><p id="s-msg" class="err"></p><p class="soft" id="s-version" style="font-size:14px;margin-top:12px">Version vom 2.1.2027, Nummer 4434e3</p><p class="soft" style="font-size:13px;margin-top:12px">Klavierklang: Salamander Grand Piano von Alexander Holm, CC BY 3.0. Notensatz: VexFlow. Schrift: Instrument Sans.${KL.photo.credit}</p>`;
     const on = (id, ev, f) => $(id).addEventListener(ev, f);
     on('#s-in', 'change', e => { s.input = MI.choice = e.target.value; save(); MI.rewire(); });
     on('#s-snd', 'change', e => { s.soundBy[deviceKey()] = e.target.checked; applySound(); save(); });
@@ -2623,7 +2629,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       // Beim Neuzeichnen ist das Notenbild kurz leer; ohne feste Höhe spränge die Seite nach oben
       pause = null; const at = main.scrollTop; box.style.minHeight = box.offsetHeight + 'px'; box.replaceChildren(); view = null; if (!piece) { box.style.minHeight = ''; sel = null; if (fix) bar(); return; }
       const k = Math.min(fix ? 80 : 8, piece.bars.length); $('#i-info').textContent = `${k < piece.bars.length ? `Die ersten ${k} von ${piece.bars.length} Takten` : 'Alle Takte'}, Stufe ${piece.level}.${d.midi ? ' MIDI enthält keine Noten, nur Tasten und Zeiten. Hände und Notenwerte sind deshalb geschätzt.' : ''}`;
-      view = KL.score.render(box, piece, { from: G ? G.i : 0, to: G ? G.i : k - 1, fingers: S.set.fingers }); box.style.minHeight = ''; main.scrollTop = at + line() - was; if (fix) tap(box); // bricht das Notenbild anders um, wandert die Seite mit dem Takt mit
+      view = KL.score.render(box, piece, { from: G ? G.i : 0, to: G ? G.i : k - 1, beats: !!G, fingers: S.set.fingers }); box.style.minHeight = ''; main.scrollTop = at + line() - was; if (fix) tap(box); // bricht das Notenbild anders um, wandert die Seite mit dem Takt mit
     };
     if (G) {
       $('#g-alle').onclick = () => leave();
