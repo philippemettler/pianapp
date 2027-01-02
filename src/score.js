@@ -21,6 +21,7 @@
       const text = (s, x, y, cls) => { const t = document.createElementNS('http://www.w3.org/2000/svg', 'text'); t.textContent = s; t.setAttribute('x', x); t.setAttribute('y', y); t.setAttribute('class', cls); svg.append(t); return t; };
       systems.forEach((bars, si) => {
         const y = si * H, t0 = st[bars[0]], beats = st[bars.at(-1) + 1] - t0;
+        let r = 0, l = 0; // oberste Linie beider Systeme
         const tail = free / beats < perBeat - .01 ? 4 : lead, fit = (free - lead + tail) / beats; // dichter Takt auf schmalem Bildschirm: Schlussstrich weiter nach rechts
         const k = si && si === systems.length - 1 ? Math.min(fit, lines.at(-1).k) : fit, xAt = t => x0 + (t - t0) * k; // letztes, kurzes System nicht dehnen
         bars.forEach((i, bi) => {
@@ -30,7 +31,7 @@
           if ((!bi && !si) || newSig(i)) { top.addTimeSignature(sigOf(i)); low.addTimeSignature(sigOf(i)); }
           if (i === piece.bars.length - 1) { top.setEndBarType(3); low.setEndBarType(3); }
           const sx = Math.max(top.getNoteStartX(), low.getNoteStartX()); top.setNoteStartX(sx); low.setNoteStartX(sx);
-          top.setContext(ctx).draw(); low.setContext(ctx).draw();
+          r = top.getYForLine(0); l = low.getYForLine(0); top.setContext(ctx).draw(); low.setContext(ctx).draw();
           if (!bi) for (const t of ['brace', 'singleLeft']) new StaveConnector(top, low).setType(t).setContext(ctx).draw();
           new StaveConnector(top, low).setType(i === piece.bars.length - 1 ? 'boldDoubleRight' : 'singleRight').setContext(ctx).draw();
           const { parts, tups, beams } = built.get(i);
@@ -53,7 +54,7 @@
           (bar.chords || []).forEach(([b, s]) => text(s, xAt(st[i] + b) - 6, y + 18, 'chord'));
           text(i + 1, x + 2, y + 18, 'barno').setAttribute('opacity', bar.chords?.length && bi ? 0 : 1);
         });
-        lines.push({ t0, t1: st[bars.at(-1) + 1], y, h: H, k });
+        lines.push({ t0, t1: st[bars.at(-1) + 1], y, h: H, k, r, l });
       });
       // Haltebögen; über einen Zeilenwechsel in zwei Teilen
       for (const { h, a, b } of ties) for (const x of a.si === b.si ? [{ firstNote: a.n, lastNote: b.n, firstIndexes: [a.k], lastIndexes: [b.k] }] : [{ firstNote: a.n, firstIndexes: [a.k], lastIndexes: [a.k] }, { lastNote: b.n, firstIndexes: [b.k], lastIndexes: [b.k] }]) {
@@ -63,7 +64,20 @@
         el: n => els.get((n.vo || n.hand) + n.bar + ':' + n.idx),
         // Notenkopf an einer Stelle des Notenbilds, für das Antippen
         head: (x, y) => { let best = null, d = 22; for (const h of heads) { const q = Math.hypot((h.x - x) * .8, h.y - y); if (q < d) { d = q; best = h; } } return best; },
-        ring: h => { svg.querySelector('.ring')?.remove(); if (!h) return; const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); c.setAttribute('class', 'ring'); c.setAttribute('cx', h.x); c.setAttribute('cy', h.y); c.setAttribute('r', 11); svg.append(c); },
+        heads,
+        // Stelle im Notenbild als Zeit, Hand und Stufe (c0 = 0), für neue Töne
+        at: (x, y) => { const s = lines.find(l => y >= l.y && y < l.y + l.h), h = s && y > (s.r + 40 + s.l) / 2 ? 'l' : 'r'; return s && x > x0 - 20 ? { t: Math.max(s.t0, Math.min(s.t1 - .01, s.t0 + (x - x0) / s.k)), hand: h, step: (h === 'r' ? 38 : 26) - Math.round((y - s[h]) / 5) } : null; },
+        // Markierter Ton; am Ring lässt er sich senkrecht ziehen, eine Stufe sind 5 Punkte
+        ring: (h, { drag, drop } = {}) => {
+          svg.querySelectorAll('.ring,.grip').forEach(e => e.remove()); if (!h) return;
+          const [c, g] = [['ring', 11], ['grip', 22]].map(([cls, r]) => { const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); c.setAttribute('class', cls); c.setAttribute('cx', h.x); c.setAttribute('cy', h.y); c.setAttribute('r', r); svg.append(c); return c; });
+          if (!drop) { g.remove(); return; }
+          g.onpointerdown = e => {
+            e.preventDefault(); g.setPointerCapture(e.pointerId); let n = 0;
+            g.onpointermove = m => { const s = Math.round((e.clientY - m.clientY) / 5); if (s !== n) { n = s; c.setAttribute('cy', h.y - 5 * n); drag?.(n); } };
+            g.onpointerup = () => { g.onpointermove = g.onpointerup = g.onpointercancel = null; drop(n); }; g.onpointercancel = () => { g.onpointermove = g.onpointerup = g.onpointercancel = null; c.setAttribute('cy', h.y); drag?.(0); };
+          };
+        },
         clear: () => els.forEach(e => e.classList.remove('now', 'ok', 'bad')),
         pos: t => {
           const s = lines.find(l => t >= l.t0 && t < l.t1) || (t < lines[0].t0 ? lines[0] : lines.at(-1));
