@@ -7,23 +7,21 @@
       box.replaceChildren();
       const st = KL.starts(piece), sigOf = i => piece.bars[i].sig || piece.ts + '/4', newSig = i => i > from && sigOf(i) !== sigOf(i - 1);
       const W = Math.max(330, box.clientWidth), H = 240, idx = Array.from({ length: to - from + 1 }, (_, j) => from + j), len = i => st[i + 1] - st[i];
-      // Zeit und Weg sind im ganzen System proportional: Jeder Schlag ist gleich breit, der Positionsstrich läuft gleichmässig durch.
+      // Alle Takte sind gleich breit, auch Auftakte und Taktwechsel. Im Takt sind Zeit und Weg proportional, der Positionsstrich läuft also bei gleich langen Takten gleichmässig durch.
       const built = new Map(idx.map(i => [i, build(piece.bars[i], piece, st[i], sigOf(i))])), LEFT = 20;
       const first = Math.max(...idx.map(i => built.get(i).left)); // Platz für Vorzeichen vor der Eins
       const lead = first + 17 + (idx.some(newSig) ? 24 : 0);      // Taktstrich bis Kopfmitte der Eins
       const probe = new Stave(0, 0, 400).addClef('treble').addKeySignature(piece.key).addTimeSignature(sigOf(from));
       const x0 = LEFT + probe.getNoteStartX() + first + 14, free = W - Math.max(12, lead - 6) - x0 + lead; // Eins des ersten Takts, Platz bis zum letzten Taktstrich
-      const perBeat = Math.max(...idx.map(i => Math.max(146 / Math.max(3, len(i)), built.get(i).perBeat(lead))));
-      const systems = []; let cur = null, w = 0;
-      for (const i of idx) { const n = len(i) * perBeat; if (!cur || w + n > free) { systems.push(cur = []); w = 0; } cur.push(i); w += n; }
+      const need = Math.max(...idx.map(i => len(i) * Math.max(146 / Math.max(3, len(i)), built.get(i).perBeat(lead)))), per = Math.max(1, Math.min(idx.length, Math.floor(free / need + .001)));
+      const tail = free / per < need - .01 ? 4 : lead, bw0 = (free - lead + tail) / per; // dichter Takt auf schmalem Bildschirm: Schlussstrich weiter nach rechts
+      const systems = []; for (let j = 0; j < idx.length; j += per) systems.push(idx.slice(j, j + per));
+      const xOf = (bars, t) => { let j = bars.length - 1; while (j && t < st[bars[j]] - 1e-9) j--; return x0 + bw0 * (j + (t - st[bars[j]]) / len(bars[j])); };
       const r = new Renderer(box, Renderer.Backends.SVG); r.resize(W, systems.length * H + 10);
-      const ctx = r.getContext(), svg = box.querySelector('svg'), els = new Map(), lines = [], ties = [], heads = [], open = new Map();
+      const ctx = r.getContext(), svg = box.querySelector('svg'), els = new Map(), lines = [], ties = [], heads = [], rests = [], open = new Map();
       const text = (s, x, y, cls) => { const t = document.createElementNS('http://www.w3.org/2000/svg', 'text'); t.textContent = s; t.setAttribute('x', x); t.setAttribute('y', y); t.setAttribute('class', cls); svg.append(t); return t; };
       systems.forEach((bars, si) => {
-        const y = si * H, t0 = st[bars[0]], beats = st[bars.at(-1) + 1] - t0;
-        let r = 0, l = 0; // oberste Linie beider Systeme
-        const tail = free / beats < perBeat - .01 ? 4 : lead, fit = (free - lead + tail) / beats; // dichter Takt auf schmalem Bildschirm: Schlussstrich weiter nach rechts
-        const k = si && si === systems.length - 1 ? Math.min(fit, lines.at(-1).k) : fit, xAt = t => x0 + (t - t0) * k; // letztes, kurzes System nicht dehnen
+        const y = si * H, xAt = t => xOf(bars, t); let r = 0, l = 0; // oberste Linie beider Systeme
         bars.forEach((i, bi) => {
           const bar = piece.bars[i], x = bi ? xAt(st[i]) - lead : LEFT, bw = xAt(st[i + 1]) - (bi === bars.length - 1 ? tail : lead) - x;
           const top = new Stave(x, y + 32, bw), low = new Stave(x, y + 124, bw);
@@ -42,7 +40,8 @@
             ns.forEach((n, idx) => {
               const e = bar[v][idx]; if (e.hide) { t += e.d; return; } const el = n.getSVGElement(), nx = xAt(t);
               e.n.forEach((name, k) => { const key = h + KL.midi(name), o = open.get(key); if (e.tie?.[k] && o) ties.push({ h, a: o, b: { n, k, si } }); open.set(key, { n, k, si }); });
-              if (e.n.length) { els.set(v + i + ':' + idx, el); n.getYs().forEach((hy, k) => heads.push({ vo: v, bar: i, idx, k, x: nx, y: hy })); }
+              if (e.n.length) { els.set(v + i + ':' + idx, el); n.getYs().forEach((hy, k) => heads.push({ vo: v, bar: i, idx, k, x: nx, y: hy, t })); }
+              else rests.push({ vo: v, bar: i, idx, x: nx, y: y + (h === 'r' ? 92 : 184), t, d: e.d, rest: true });
               if (!hands.includes(h)) el?.classList.add('dim');
               if (fingers && e.f && hands.includes(h) && prev !== e.n.join()) {
                 const bb = n.getBoundingBox(), up = bar[h + '2'] ? v === h : h === 'r';
@@ -54,19 +53,20 @@
           (bar.chords || []).forEach(([b, s]) => text(s, xAt(st[i] + b) - 6, y + 18, 'chord'));
           text(i + 1, x + 2, y + 18, 'barno').setAttribute('opacity', bar.chords?.length && bi ? 0 : 1);
         });
-        lines.push({ t0, t1: st[bars.at(-1) + 1], y, h: H, k, r, l });
+        lines.push({ bars, t0: st[bars[0]], t1: st[bars.at(-1) + 1], y, h: H, r, l });
       });
       // Haltebögen; über einen Zeilenwechsel in zwei Teilen
       for (const { h, a, b } of ties) for (const x of a.si === b.si ? [{ firstNote: a.n, lastNote: b.n, firstIndexes: [a.k], lastIndexes: [b.k] }] : [{ firstNote: a.n, firstIndexes: [a.k], lastIndexes: [a.k] }, { lastNote: b.n, firstIndexes: [b.k], lastIndexes: [b.k] }]) {
         const t = new StaveTie(x); t.setContext(ctx).draw(); if (!hands.includes(h)) t.getSVGElement?.()?.classList.add('dim');
       }
+      const timeAt = (bars, x) => { const u = Math.max(0, Math.min(bars.length - .001, (x - x0) / bw0)), i = bars[Math.floor(u)]; return st[i] + (u % 1) * len(i); };
       return {
         el: n => els.get((n.vo || n.hand) + n.bar + ':' + n.idx),
         // Notenkopf an einer Stelle des Notenbilds, für das Antippen
-        head: (x, y) => { let best = null, d = 22; for (const h of heads) { const q = Math.hypot((h.x - x) * .8, h.y - y); if (q < d) { d = q; best = h; } } return best; },
-        heads,
+        head: (x, y) => { let best = null, d = 22; for (const h of [...heads, ...rests]) { const q = Math.hypot((h.x - x) * .8, h.y - y); if (q < d) { d = q; best = h; } } return best; },
+        heads, rests,
         // Stelle im Notenbild als Zeit, Hand und Stufe (c0 = 0), für neue Töne
-        at: (x, y) => { const s = lines.find(l => y >= l.y && y < l.y + l.h), h = s && y > (s.r + 40 + s.l) / 2 ? 'l' : 'r'; return s && x > x0 - 20 ? { t: Math.max(s.t0, Math.min(s.t1 - .01, s.t0 + (x - x0) / s.k)), hand: h, step: (h === 'r' ? 38 : 26) - Math.round((y - s[h]) / 5) } : null; },
+        at: (x, y) => { const s = lines.find(l => y >= l.y && y < l.y + l.h), h = s && y > (s.r + 40 + s.l) / 2 ? 'l' : 'r'; return s && x > x0 - 20 ? { t: timeAt(s.bars, x), hand: h, step: (h === 'r' ? 38 : 26) - Math.round((y - s[h]) / 5) } : null; },
         // Markierter Ton; am Ring lässt er sich senkrecht ziehen, eine Stufe sind 5 Punkte
         ring: (h, { drag, drop } = {}) => {
           svg.querySelectorAll('.ring,.grip').forEach(e => e.remove()); if (!h) return;
@@ -81,7 +81,7 @@
         clear: () => els.forEach(e => e.classList.remove('now', 'ok', 'bad')),
         pos: t => {
           const s = lines.find(l => t >= l.t0 && t < l.t1) || (t < lines[0].t0 ? lines[0] : lines.at(-1));
-          return { x: x0 + (Math.max(t, s.t0) - s.t0) * s.k, y: s.y, h: s.h };
+          return { x: xOf(s.bars, Math.max(t, s.t0)), y: s.y, h: s.h };
         }
       };
     }

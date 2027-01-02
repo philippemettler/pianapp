@@ -107,7 +107,7 @@
       <label><span>Zeitversatz ausgleichen${R.ready ? ' (Metronom des Klaviers)' : ''}: <span id="s-lagv">${s[lagKey()] || 0}</span> ms</span><input type="range" id="s-lag" min="-100" max="300" step="10" value="${s[lagKey()] || 0}"><span class="soft">Stelle das höher, wenn die App dich beim Durchspielen als zu spät meldet, obwohl du genau im Klick spielst.</span></label>
       <label class="check"><input type="checkbox" id="s-fin" ${s.fingers ? 'checked' : ''}> Fingersätze in den Noten zeigen</label></div>
       <div class="row"><button id="s-re">Neu verbinden</button><button id="s-exp">Fortschritt sichern</button><label class="btn row" style="cursor:pointer">Sicherung laden<input type="file" id="s-imp" accept=".json" hidden></label><button class="main" id="s-ok">Fertig</button></div>
-      <p class="soft" style="font-size:14px;margin-top:10px">Sichern und Laden gelten für ${KL.profiles.list().length > 1 ? `das Profil „${esc(KL.profiles.nameOf(KL.profiles.current() || who))}“` : 'dein Profil'}. Laden ersetzt dessen Fortschritt.${U ? ' Fotos sind in der Sicherung nicht enthalten.' : ''}</p><p id="s-msg" class="err"></p><p class="soft" style="font-size:13px;margin-top:12px">Klavierklang: Salamander Grand Piano von Alexander Holm, CC BY 3.0. Notensatz: VexFlow. Schrift: Instrument Sans.${KL.photo.credit}</p>`;
+      <p class="soft" style="font-size:14px;margin-top:10px">Sichern und Laden gelten für ${KL.profiles.list().length > 1 ? `das Profil „${esc(KL.profiles.nameOf(KL.profiles.current() || who))}“` : 'dein Profil'}. Laden ersetzt dessen Fortschritt.${U ? ' Fotos sind in der Sicherung nicht enthalten.' : ''}</p><p id="s-msg" class="err"></p><p class="soft" id="s-version" style="font-size:14px;margin-top:12px">Version vom @STAND@</p><p class="soft" style="font-size:13px;margin-top:12px">Klavierklang: Salamander Grand Piano von Alexander Holm, CC BY 3.0. Notensatz: VexFlow. Schrift: Instrument Sans.${KL.photo.credit}</p>`;
     const on = (id, ev, f) => $(id).addEventListener(ev, f);
     on('#s-in', 'change', e => { s.input = MI.choice = e.target.value; save(); MI.rewire(); });
     on('#s-snd', 'change', e => { s.soundBy[deviceKey()] = e.target.checked; applySound(); save(); });
@@ -242,19 +242,22 @@
     if ($('#k-empty')) $('#k-empty').onchange = e => { k.empty = e.target.value; go(); };
     if ($('#k-tint')) $('#k-tint').onchange = e => { k.tint = +e.target.value; go(); };
   };
-  const importer = src => {
+  const importer = (src, undo = []) => {
     const fix = !src.kreise, d = { ...src, roles: [...src.roles], ...(src.kreise && { kreise: structuredClone(src.kreise) }) }, n = KL.imports.barCount(d), num = v => Math.round(+v);
     d.fold ??= !/roland|fp-?\d/i.test(deviceKey());
+    const sigs = [...new Set(d.bars.map(b => b[1]))];
     const roles = [['r', 'Rechte Hand'], ['l', 'Linke Hand'], ['s', 'Auf beide Hände aufteilen'], ['b', 'App spielt mit'], ['', 'Weglassen']];
     const bars = v => Array.from({ length: n }, (_, i) => `<option value="${i}" ${i === v ? 'selected' : ''}>${i + 1}</option>`).join('');
     main.innerHTML = `<div class="wrap"><h1>${src.id ? 'Song bearbeiten' : 'Song einrichten'}</h1>
-      <div class="form"><label>Titel<input id="i-t" value="${esc(d.title)}" maxlength="80"></label><label>Zieltempo (Viertel pro Minute)<input id="i-bpm" type="number" min="30" max="240" value="${d.tempo}"></label>
+      <div class="form"><label>Titel<input id="i-t" value="${esc(d.title)}" maxlength="80"></label><label>Zieltempo (Viertel pro Minute)<input id="i-bpm" type="number" min="30" max="240" value="${d.tempo}"></label>${fix ? `<label>Taktart<select id="i-meter">${sigs.length > 1 || !KL.edit.METERS.includes(sigs[0]) ? `<option value="" selected disabled>${sigs.length > 1 ? 'Gemischt' : esc(sigs[0])}</option>` : ''}${KL.edit.METERS.map(m => `<option ${sigs.length === 1 && m === sigs[0] ? 'selected' : ''}>${m}</option>`).join('')}</select></label>` : ''}
       <label>Von Takt<select id="i-from">${bars(d.from)}</select></label><label>Bis Takt<select id="i-to">${bars(d.to)}</select></label></div>
       <h2>Wer spielt was?</h2><div class="list">${d.tracks.map((t, i) => `<label class="item track"><span><strong>${esc(t.name)}</strong> <span class="soft" data-count>${t.n.length} ${t.n.length === 1 ? 'Ton' : 'Töne'}</span></span><select data-role="${i}">${roles.map(([k, x]) => `<option value="${k}" ${k === d.roles[i] ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`).join('')}</div>
       <label class="check" id="i-foldrow"><input type="checkbox" id="i-fold" ${d.fold ? 'checked' : ''}><span id="i-foldt"></span></label>
       <p class="err" id="i-err" role="alert"></p><div class="row"><button class="main" id="i-go">${U ? 'Speichern' : 'Speichern und üben'}</button><button id="i-no">Abbrechen</button><button id="i-mid">Als MIDI-Datei speichern</button></div>
-      <h2 style="margin-top:30px">Vorschau</h2>${d.pdf ? `<p class="soft" id="i-pdf">Aus dem PDF gelesen. Vergleiche die Vorschau mit deinen Noten.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>${n > d.doubt.length ? ', dort ging der Rhythmus nicht auf' : ''}.` : ''}</p>` : ''}${d.kreise ? '<div id="i-kreise"></div>' : d.shots ? `<p class="soft" id="i-shot">Aus dem Foto gelesen. Vergleiche die Vorschau mit deinen Noten, beim Lesen können Fehler passieren.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).map(Number).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>, dort geht der Rhythmus nicht auf.` : ''}</p><div class="shots" id="i-shots"></div>` : ''}<p class="soft" id="i-info"></p>${fix ? '<p class="soft">Stimmt etwas nicht? Tippe einen Ton an, um ihn zu ändern, oder zieh ihn danach höher oder tiefer. Fehlt einer, wähle „Ton einfügen“.</p>' : ''}<div id="i-score"></div>${fix ? '<div id="i-fix"></div>' : ''}</div>`;
-    let piece = null, view = null, sel = null, adding = false, note = '', flat = null, dragged = false; const undo = [], E = KL.edit;
+      <h2 style="margin-top:30px">Vorschau</h2>${d.pdf ? `<p class="soft" id="i-pdf">Aus dem PDF gelesen. Vergleiche die Vorschau mit deinen Noten.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>${n > d.doubt.length ? ', dort ging der Rhythmus nicht auf' : ''}.` : ''}</p>` : ''}${d.kreise ? '<div id="i-kreise"></div>' : d.shots ? `<p class="soft" id="i-shot">Aus dem Foto gelesen. Vergleiche die Vorschau mit deinen Noten, beim Lesen können Fehler passieren.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).map(Number).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>, dort geht der Rhythmus nicht auf.` : ''}</p><div class="shots" id="i-shots"></div>` : ''}<p class="soft" id="i-info"></p>${fix ? '<p class="soft">Stimmt etwas nicht? Tippe einen Ton an, um ihn zu ändern, oder zieh ihn danach höher oder tiefer. Auch Pausen kannst du antippen und löschen. Fehlt ein Ton, wähle „Ton einfügen“.</p>' : ''}<div id="i-score"></div>${fix ? '<div id="i-fix"></div>' : ''}</div>`;
+    let piece = null, view = null, sel = null, adding = false, note = '', flat = null, dragged = false, spot = null, saved = null, pause = null; const E = KL.edit, snap = () => ({ tracks: d.tracks, bars: d.bars, chords: d.chords, from: d.from, to: d.to, doubt: d.doubt });
+    // Andere Takteinteilung: Maske neu aufbauen, Titel, Tempo und Rückgängig behalten
+    const again = x => { Object.assign(d, x); d.title = $('#i-t').value; d.tempo = num($('#i-bpm').value) || d.tempo; const y = main.scrollTop; importer({ ...d }, undo); main.scrollTop = y; };
     // Einzelne Töne berichtigen: Kopf im Notenbild → Ton in der Spur, aus der er stammt
     const origin = () => { let from = 0, left = d.from; for (const [len, , c = 1] of d.bars) { const n = Math.min(left, c); from += n * len; left -= n; } return from; };
     const source = h => {
@@ -265,22 +268,32 @@
     // f ändert eine Kopie der Spur und gibt den Ton zurück, der markiert bleibt; null heisst: kein Platz
     const change = (ti, f, no = 'Dafür ist in diesem Takt kein Platz. Kürze oder lösche zuerst einen anderen Ton.') => {
       const next = structuredClone(d.tracks), l = next[ti].n, n = f(l); if (n === null) { note = no; return bar(); }
-      undo.push(d.tracks); d.tracks = next; note = ''; sel = n ? { at: { ti, ni: l.indexOf(n) } } : null; show();
+      undo.push(snap()); d.tracks = next; note = ''; sel = n ? { at: { ti, ni: l.indexOf(n) } } : null; if (n) spot = n[1]; show(true);
+    };
+    // Pause entfernen: Die folgenden Töne derselben Stimme rücken im Takt nach vorn. Mit fill, oder wenn keiner folgt, klingt stattdessen der Ton davor weiter.
+    const close = fill => {
+      const { vo, bar: b, t, d: len } = pause, mates = view.heads.filter(h => h.bar === b && h.vo === vo), after = fill ? [] : mates.filter(h => h.t > t), early = mates.filter(h => h.t < t), top = Math.max(...early.map(h => h.t)), hit = after.length ? after : early.filter(h => h.t === top);
+      if (!hit.length) { note = fill ? 'Vor dieser Pause steht im Takt kein Ton.' : 'In diesem Takt spielt die Hand nichts, darum bleibt die Pause stehen.'; return bar(); }
+      const next = structuredClone(d.tracks), seen = new Set(), at0 = origin(); for (const h of hit) { const at = source(h); if (at) seen.add(next[at.ti].n[at.ni]); }
+      for (const n of seen) { if (after.length) n[1] -= len * 480; else n[2] = at0 + (t + len) * 480 - n[1]; }
+      for (const x of next) x.n.sort((a, b) => a[1] - b[1]); undo.push(snap()); d.tracks = next; spot = at0 + t * 480; pause = null; note = ''; show(true);
     };
     const edit = (f, no) => change(sel.at.ti, l => f(l, l[sel.at.ni]), no), high = (n, m) => edit((l, x) => E.pitch(l, x, m), 'Weiter reicht die Tastatur nicht.');
     const label = m => `${E.name(m, d.key)}, Oktave ${Math.floor(m / 12) - 1}`;
     const bar = () => {
       const box = $('#i-fix'); if (!box) return; const n = sel && d.tracks[sel.at.ti].n[sel.at.ni], B = (t, go, tip) => { const b = document.createElement('button'); b.textContent = t; if (tip) { b.title = tip; b.setAttribute('aria-label', tip); } b.onclick = go; return b; }, row = (...x) => { const r = document.createElement('div'); r.className = 'row'; r.append(...x); return r; }, out = [];
-      view?.ring(sel?.h, n ? { drag: k => { dragged = true; const s = $('#i-tone'); if (s) s.textContent = label(E.step(n[0], k, d.key)); }, drop: k => { setTimeout(() => { dragged = false; }); if (k) high(n, E.step(n[0], k, d.key)); } } : {});
+      view?.ring(sel?.h ?? pause, n ? { drag: k => { dragged = true; const s = $('#i-tone'); if (s) s.textContent = label(E.step(n[0], k, d.key)); }, drop: k => { setTimeout(() => { dragged = false; }); if (k) high(n, E.step(n[0], k, d.key)); } } : {});
       $$('[data-count]').forEach((x, i) => { const c = d.tracks[i].n.length; x.textContent = `${c} ${c === 1 ? 'Ton' : 'Töne'}`; });
       if (n) {
         const tone = document.createElement('strong'), v = document.createElement('select'), now = E.VALUES.find(([b]) => Math.abs(b * 480 - n[2]) < 15); tone.id = 'i-tone'; tone.textContent = label(n[0]); v.id = 'i-value'; v.setAttribute('aria-label', 'Notenwert');
         v.innerHTML = (now ? '' : '<option value="" selected disabled>Anderer Wert</option>') + E.VALUES.map(([b, t]) => `<option value="${b}" ${now?.[0] === b ? 'selected' : ''}>${t}</option>`).join(''); v.onchange = () => edit((l, x) => E.value(d, l, x, +v.value));
         out.push(row(tone, v), row(B('Höher', () => high(n, E.step(n[0], 1, d.key))), B('Tiefer', () => high(n, E.step(n[0], -1, d.key))), B('♯', () => high(n, n[0] + 1), 'Halbton höher'), B('♭', () => high(n, n[0] - 1), 'Halbton tiefer'), B('Früher', () => edit((l, x) => E.move(d, l, x, -.5), 'Davor ist kein Platz. Kürze oder lösche zuerst den Ton davor.')), B('Später', () => edit((l, x) => E.move(d, l, x, .5))), B('Löschen', () => change(sel.at.ti, l => { l.splice(sel.at.ni, 1); }))));
       }
-      const add = B(adding ? 'Einfügen abbrechen' : 'Ton einfügen', () => { adding = !adding; sel = null; note = adding ? 'Tippe im Notenbild auf die Stelle, wo der Ton hingehört.' : ''; bar(); }); add.id = 'i-add';
+      if (pause) { const s = document.createElement('strong'), v = E.VALUES.find(([b]) => Math.abs(b - pause.d) < .03); s.id = 'i-tone'; s.textContent = 'Pause' + (v ? ', ' + v[1] : ''); out.push(row(s), row(B('Pause löschen', () => close(false)), B('Ton davor verlängern', () => close(true)))); }
+      const add = B(adding ? 'Einfügen abbrechen' : 'Ton einfügen', () => { adding = !adding; sel = pause = null; note = adding ? 'Tippe im Notenbild auf die Stelle, wo der Ton hingehört.' : ''; bar(); }); add.id = 'i-add';
       if (note) { const p = document.createElement('p'); p.id = 'i-note'; p.setAttribute('role', 'status'); p.textContent = note; out.push(p); }
-      const last = [...(piece ? [add] : []), ...(undo.length ? [B('Rückgängig', () => { d.tracks = undo.pop(); sel = null; note = ''; show(); })] : [])]; if (n) out[1].append(...last); else out.push(row(...last)); box.replaceChildren(...out);
+      const last = [...(piece ? [add] : []), ...(undo.length || n || pause ? [B('Rückgängig', () => { const x = undo.pop(), same = x.bars === d.bars; if (!same) return again(x); Object.assign(d, { tracks: x.tracks }); sel = pause = null; note = ''; show(true); }), B(saved === d.tracks ? 'Gespeichert' : 'Speichern', async () => { if (!piece) return; const now = d.tracks; note = ''; if (await store()) saved = now; if (preview === show) bar(); })] : [])]; last.slice(piece ? 1 : 0).forEach(b => { b.disabled = !undo.length || b.textContent === 'Gespeichert'; }); if (n || pause) out[1].append(...last); // gesperrt statt versteckt, damit die Leiste gleich hoch bleibt
+      else out.push(row(...last)); box.replaceChildren(...out);
       // Der markierte Ton soll nicht unter der Leiste oder der Kopfzeile liegen
       const r = $('#i-score .ring')?.getBoundingClientRect(), b = box.getBoundingClientRect(), t = main.getBoundingClientRect().top; if (r && r.bottom > b.top - 16) main.scrollTop += r.bottom - b.top + 16; else if (r && r.top < t + 30) main.scrollTop -= t + 30 - r.top;
     };
@@ -290,19 +303,21 @@
       adding = false; change(want, l => E.insert(d, l, E.natural(p.step, d.key), E.snap(d, l, origin() + p.t * 480)), 'Hier lässt sich kein Ton einfügen.');
     };
     const tap = box => {
-      box.onclick = e => { if (dragged) { dragged = false; return; } const q = $('svg', box)?.getBoundingClientRect(); if (!q || !piece) return; const x = e.clientX - q.left, y = e.clientY - q.top; if (adding) return put(x, y); const h = view.head(x, y), at = h && source(h); note = ''; sel = at ? { h, at } : null; bar(); };
+      box.onclick = e => { if (dragged) { dragged = false; return; } const q = $('svg', box)?.getBoundingClientRect(); if (!q || !piece) return; const x = e.clientX - q.left, y = e.clientY - q.top; if (adding) return put(x, y); const h = view.head(x, y), at = h && !h.rest && source(h); note = ''; pause = h?.rest ? h : null; sel = at ? { h, at } : null; if (at) spot = d.tracks[at.ti].n[at.ni][1]; bar(); };
       // Nach einer Änderung bleibt der Ton markiert
       if (sel) { const { ti, ni } = sel.at, pc = d.tracks[ti].n[ni][0] % 12, h = view.heads.find(h => { if (KL.midi(piece.bars[h.bar][h.vo][h.idx].n[h.k]) % 12 !== pc) return false; const s = source(h); return s?.ti === ti && s.ni === ni; }); sel = h ? { h, at: sel.at } : null; }
       dragged = false; bar();
     };
-    const show = async () => {
-      const out = KL.imports.outside(d); $('#i-foldrow').hidden = !out; $('#i-foldt').textContent = `${out} ${out === 1 ? 'Ton liegt' : 'Töne liegen'} ausserhalb von 49 Tasten. Um Oktaven in den Bereich verschieben.`;
+    const show = async stay => {
+      const line = () => stay === true && view && spot !== null ? view.pos((spot - origin()) / 480).y : 0, was = line(), out = KL.imports.outside(d); $('#i-foldrow').hidden = !out; $('#i-foldt').textContent = `${out} ${out === 1 ? 'Ton liegt' : 'Töne liegen'} ausserhalb von 49 Tasten. Um Oktaven in den Bereich verschieben.`;
       const none = !d.roles.some((r, i) => 'rls'.includes(r || '-') && d.tracks[i].n.length); piece = none ? null : KL.imported({ ...d });
       if (piece && !flatten(piece).length) piece = null;
-      $('#i-err').textContent = piece ? '' : none ? 'Gib mindestens einer Hand eine Stimme.' : 'In diesen Takten haben deine Hände nichts zu spielen.'; $('#i-go').disabled = !piece; $('#i-info').textContent = '';
-      await KL.score.ready; const box = $('#i-score'); if (!box || preview !== show) return; box.replaceChildren(); view = null; if (!piece) { sel = null; if (fix) bar(); return; }
+      $('#i-err').textContent = piece ? '' : none ? 'Gib mindestens einer Hand eine Stimme.' : 'In diesen Takten haben deine Hände nichts zu spielen.'; $('#i-go').disabled = !piece; if (!piece) $('#i-info').textContent = '';
+      await KL.score.ready; const box = $('#i-score'); if (!box || preview !== show) return;
+      // Beim Neuzeichnen ist das Notenbild kurz leer; ohne feste Höhe spränge die Seite nach oben
+      pause = null; const at = main.scrollTop; box.style.minHeight = box.offsetHeight + 'px'; box.replaceChildren(); view = null; if (!piece) { box.style.minHeight = ''; sel = null; if (fix) bar(); return; }
       const k = Math.min(fix ? 80 : 8, piece.bars.length); $('#i-info').textContent = `${k < piece.bars.length ? `Die ersten ${k} von ${piece.bars.length} Takten` : 'Alle Takte'}, Stufe ${piece.level}.${d.midi ? ' MIDI enthält keine Noten, nur Tasten und Zeiten. Hände und Notenwerte sind deshalb geschätzt.' : ''}`;
-      view = KL.score.render(box, piece, { from: 0, to: k - 1, fingers: S.set.fingers }); if (fix) tap(box);
+      view = KL.score.render(box, piece, { from: 0, to: k - 1, fingers: S.set.fingers }); box.style.minHeight = ''; main.scrollTop = at + line() - was; if (fix) tap(box); // bricht das Notenbild anders um, wandert die Seite mit dem Takt mit
     };
     setPreview(show); show();
     if (d.kreise) circles($('#i-kreise'), d, () => {
@@ -310,6 +325,7 @@
       Object.assign(d, { bars: r.bars, tracks: r.tracks, key: r.key }); $('[data-count]').textContent = `${r.tracks[0].n.length} ${r.tracks[0].n.length === 1 ? 'Ton' : 'Töne'}`;
       if (KL.imports.barCount(d) !== was) { d.title = $('#i-t').value; d.tempo = num($('#i-bpm').value) || d.tempo; d.from = r.from; d.to = r.to; const y = main.scrollTop; importer({ ...d }); main.scrollTop = y; } else show();
     }); else if (d.shots) pictures($('#i-shots'), d.shots);
+    if (fix) $('#i-meter').onchange = e => { undo.push(snap()); again({ ...E.meter(d, e.target.value), doubt: [] }); };
     $('#i-from').onchange = e => { d.from = +e.target.value; if (d.to < d.from) $('#i-to').value = d.to = d.from; show(); };
     $('#i-to').onchange = e => { d.to = +e.target.value; if (d.from > d.to) $('#i-from').value = d.from = d.to; show(); };
     $$('[data-role]').forEach(s => s.onchange = () => { d.roles[+s.dataset.role] = s.value; show(); });
@@ -319,13 +335,16 @@
       a.href = u; a.download = title.replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.mid'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1e4);
     };
     $('#i-no').onclick = () => { setPreview(null); editor(); main.scrollTop = 0; };
-    $('#i-go').onclick = async () => {
-      if (!piece) return; const { shots, newId, ...keep } = d, before = S.own, prog = src.id && S.prog[src.id];
+    const store = async () => {
+      const { shots, newId, ...keep } = d, before = S.own, prog = src.id && S.prog[src.id], old = before.find(o => o.id === src.id);
       const x = { ...keep, id: src.id || newId || 'own-' + Date.now(), title: $('#i-t').value.trim() || 'Mein Song', tempo: Math.min(240, Math.max(30, num($('#i-bpm').value) || 80)) };
       S.own = src.id ? before.map(o => o.id === x.id ? x : o) : [...before, x];
-      if (src.id && ['roles', 'from', 'to', 'fold'].some(k => String(src[k]) !== String(x[k]))) delete S.prog[x.id];
-      if (!save()) { S.own = before; if (prog) S.prog[src.id] = prog; save(); $('#i-err').textContent = 'Der Speicher dieses Browsers ist voll oder gesperrt. Lösche einen anderen importierten Song und versuche es noch einmal.'; return; }
-      if (shots) await KL.shots.put(shotKey(x.id), shots);
+      if (old && ['roles', 'from', 'to', 'fold', 'bars'].some(k => String(old[k]) !== String(x[k]))) delete S.prog[x.id];
+      if (!save()) { S.own = before; if (prog) S.prog[src.id] = prog; save(); $('#i-err').textContent = note = 'Der Speicher dieses Browsers ist voll oder gesperrt. Lösche einen anderen importierten Song und versuche es noch einmal.'; return null; }
+      src = { ...x, roles: [...x.roles] }; if (shots) await KL.shots.put(shotKey(x.id), shots); return x;
+    };
+    $('#i-go').onclick = async () => {
+      if (!piece) return; const x = await store(); if (!x) return;
       if (U) { setPreview(null); return manage(`„${x.title}“ ist gespeichert.`); }
       practice(getItem(x.id), {});
     };

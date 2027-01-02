@@ -6,8 +6,11 @@ for (const f of fs.readdirSync(path.join(__dirname, 'samples'))) { const m = /^(
 const js = ['theory', 'content', 'engine', 'pdfshapes', 'glyphs', 'glyphdata', 'omr', 'pdfload', 'import', 'audio', 'midi', 'roland', 'score', 'edit', 'shots', 'photo', 'circles', 'profiles', 'app'].map(f => R(`src/${f}.js`)).join('\n');
 // pdf.js wird nur beim PDF-Import gebraucht und liegt deshalb gepackt in der Seite
 const gz = f => require('zlib').gzipSync(fs.readFileSync(path.join(__dirname, 'vendor', f)), { level: 9 }).toString('base64');
-const out = R('src/index.html').replace('/*LOGO64*/', () => Buffer.from(R('src/logo.svg').trim()).toString('base64')).replace('<!--LOGO-->', () => R('src/logo.svg').trim()).replace('/*CSS*/', () => R('src/style.css').replace('/*FONT*/', fs.readFileSync(path.join(__dirname, 'vendor/instrument-sans.woff2')).toString('base64'))).replace('/*VENDOR*/', () => safe(R('vendor/vexflow-bravura.js')))
+const raw = R('src/index.html').replace('/*LOGO64*/', () => Buffer.from(R('src/logo.svg').trim()).toString('base64')).replace('<!--LOGO-->', () => R('src/logo.svg').trim()).replace('/*CSS*/', () => R('src/style.css').replace('/*FONT*/', fs.readFileSync(path.join(__dirname, 'vendor/instrument-sans.woff2')).toString('base64'))).replace('/*VENDOR*/', () => safe(R('vendor/vexflow-bravura.js')))
   .replace('/*SAMPLES*/', () => 'globalThis.KL={SAMPLES:' + JSON.stringify(samples) + '}').replace('/*PDFJS*/', () => gz('pdf.min.mjs')).replace('/*PDFWORKER*/', () => gz('pdf.worker.min.mjs')).replace('/*APP*/', () => safe(js));
+// Versionsangabe in den Einstellungen: Tag des Bauens und Kurzzeichen des Inhalts, in beiden Versionen gleich
+const stand = `${new Date().toLocaleDateString('de-CH', { timeZone: 'Europe/Zurich' })}, Nummer ${require('crypto').createHash('sha256').update(raw).digest('hex').slice(0, 6)}`;
+if (!raw.includes('@STAND@')) throw new Error('Versionsangabe fehlt'); const out = raw.replace('@STAND@', () => stand); console.log('Version', stand);
 fs.mkdirSync(path.join(__dirname, 'dist'), { recursive: true }); fs.writeFileSync(path.join(__dirname, 'dist/klavierstunde.html'), out.replace('<!--PWA-->\n', ''));
 console.log('dist/klavierstunde.html', (out.length / 1e6).toFixed(2), 'MB,', Object.keys(samples).length, 'Samples');
 

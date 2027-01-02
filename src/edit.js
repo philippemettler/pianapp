@@ -3,7 +3,7 @@
 // Jede Funktion ändert die übergebene Spur und gibt den betroffenen Ton zurück, oder null, wenn im Takt kein Platz ist.
 (() => {
   const Q = 480, EPS = 20, MIN = Q / 4, LET = [0, 2, 4, 5, 7, 9, 11], SHARP = [3, 0, 4, 1, 5, 2, 6]; // f c g d a e h
-  const VALUES = [[4, 'Ganze'], [3, 'Punktierte Halbe'], [2, 'Halbe'], [1.5, 'Punktierte Viertel'], [1, 'Viertel'], [.75, 'Punktierte Achtel'], [.5, 'Achtel'], [.25, 'Sechzehntel']];
+  const VALUES = [[4, 'Ganze'], [3, 'Punktierte Halbe'], [2, 'Halbe'], [1.5, 'Punktierte Viertel'], [1, 'Viertel'], [.75, 'Punktierte Achtel'], [.5, 'Achtel'], [1 / 3, 'Achteltriole'], [.25, 'Sechzehntel']];
   const barAt = (d, t) => { let a = 0; for (const [len, , c = 1] of d.bars) for (let i = 0; i < c; i++) { if (t < a + len - EPS) return [a, a + len]; a += len; } return [a, a]; };
   const keep = m => m >= 21 && m <= 108;
   // Tonleiterschritte innerhalb der Tonart
@@ -30,7 +30,7 @@
     for (const { g, on, cut } of p) { const by = on - g[0][1]; for (const n of g) { n[1] += by; n[2] -= cut; } } return true;
   };
   const value = (d, l, n, beats) => {
-    const { own, rest, many, stop } = around(d, l, n), len = beats * Q, was = n[1] + n[2], now = n[1] + len; if (now > stop + EPS) return null;
+    const { own, rest, many, stop } = around(d, l, n), len = Math.round(beats * Q), was = n[1] + n[2], now = n[1] + len; if (now > stop + EPS) return null;
     if (!many) { if (now > was) { if (!push(rest, now, stop)) return null; } else { let t = was; for (const g of rest) { if (g[0][1] - t > EPS) break; t = end(g); for (const x of g) x[1] += now - was; } } }
     for (const x of own) x[2] = len; sort(l); return n;
   };
@@ -57,5 +57,17 @@
     const [a, b] = barAt(d, Math.max(0, t)), near = (c, tol) => c.filter(x => x >= a - EPS && x < b - EPS && Math.abs(x - t) <= tol).sort((x, y) => Math.abs(x - t) - Math.abs(y - t))[0], half = a + Math.round((t - a) / (Q / 2)) * Q / 2;
     return near(l.map(n => n[1]), Q * .3) ?? near([a + Math.round((t - a) / Q) * Q], Q * .3) ?? Math.max(a, Math.min(b - Q / 2, half));
   };
-  KL.edit = { VALUES, name, step, natural, pitch, value, move, insert, snap };
+  // Taktart des ganzen Stücks. Waren die Takte nur zu lang gelesen und hinten leer, bleiben die Taktstriche, sonst wird neu eingeteilt. Ein Auftakt bleibt Auftakt.
+  const METERS = ['2/4', '3/4', '4/4', '5/4', '2/2', '3/8', '6/8', '9/8', '12/8'];
+  const meter = (d, sig) => {
+    const [a, b] = sig.split('/').map(Number), N = a * 4 * Q / b, B = []; let t = 0; for (const [len, , c = 1] of d.bars) for (let i = 0; i < c; i++) { B.push([t, len]); t += len; }
+    const ns = d.tracks.flatMap(x => x.n), at = on => { let i = B.length - 1; while (i && on < B[i][0] - EPS) i--; return i; }, first = Math.min(...ns.map(n => n[1])), L0 = B[0][1], shift = new Array(B.length);
+    const fits = (i, off) => ns.every(n => at(n[1]) !== i || (n[1] - B[i][0] - off > -EPS && n[1] + n[2] - B[i][0] - off < N + EPS));
+    const head = fits(0, 0) && L0 >= N ? 0 : fits(0, L0 - N) ? L0 - N : null;
+    if (head !== null && B.every(([, len], i) => !i || len >= N && fits(i, 0))) B.forEach(([s], i) => { shift[i] = i * N - s - (i ? 0 : head); });
+    else { const up = (first > EPS && first < L0 - EPS) || (B[1] && L0 < B[1][1]) ? L0 - Math.min(first, L0) : 0, by = up ? Math.ceil(up / N - .01) * N - L0 : 0; shift.fill(by); }
+    const tracks = d.tracks.map(x => ({ ...x, n: x.n.map(n => [n[0], Math.max(0, n[1] + shift[at(n[1])]), ...n.slice(2)]) })), count = Math.max(1, Math.ceil(Math.max(...tracks.flatMap(x => x.n.map(n => n[1] + n[2]))) / N - .05));
+    return { tracks, bars: [[N, sig, count]], chords: (d.chords || []).map(([t, c]) => [Math.max(0, t + shift[at(t)]), c]), from: 0, to: count - 1 };
+  };
+  KL.edit = { VALUES, METERS, meter, name, step, natural, pitch, value, move, insert, snap };
 })();
