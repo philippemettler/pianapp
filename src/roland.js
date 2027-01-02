@@ -6,9 +6,10 @@
   const msg = (cmd, addr, data) => [0xf0, ...HEAD, cmd, ...addr, ...data, sum([...addr, ...data]), 0xf7];
   const set = (addr, ...data) => msg(0x12, [1, 0, ...addr], data);
   const hello = () => set([3, 6], 1); // ohne diese Anmeldung ignoriert das Klavier die übrigen Befehle
-  const tempo = bpm => set([3, 9], bpm >> 7, bpm & 127), sw = on => set([3, 0x1a], +on), beat = code => set([2, 0x1f], code);
-  const askTempo = () => msg(0x11, [1, 0, 1, 8], [0, 0, 0, 2]);
-  const readTempo = d => { const h = [0xf0, ...HEAD, 0x12, 1, 0, 1, 8]; return d.length === h.length + 4 && h.every((x, i) => d[i] === x) && sum([...d.slice(8, 14)]) === d[14] ? d[12] * 128 + d[13] : null; };
+  const tempo = bpm => set([3, 9], bpm >> 7, bpm & 127), sw = on => set([3, 0x1a], +on), beat = code => set([2, 0x1f], code), plain = () => set([2, 0x20], 0); // kein Rhythmusmuster, nur die Schläge
+  const askTempo = () => msg(0x11, [1, 0, 1, 8], [0, 0, 0, 2]), askStatus = () => msg(0x11, [1, 0, 1, 0xf], [0, 0, 0, 1]);
+  const read = (d, addr, n) => { const h = [0xf0, ...HEAD, 0x12, 1, 0, 1, addr]; return d.length === h.length + n + 2 && h.every((x, i) => d[i] === x) && sum([...d.slice(8, 12 + n)]) === d[12 + n] ? [...d.slice(12, 12 + n)] : null; };
+  const readTempo = d => { const v = read(d, 8, 2); return v && v[0] * 128 + v[1]; }, readStatus = d => { const v = read(d, 0xf, 1); return v && !!v[0]; };
 
   // Kann das Klavier den Takten von..bis folgen? code: 0 ohne Betonung, 1 bis 5 für 2 bis 6 Schläge. null: Taktwechsel, die App klickt selbst.
   const grid = (piece, from, to) => {
@@ -17,15 +18,19 @@
     const n = Math.round(lens[0]); return { code: lens.every(x => Math.round(x) === n) && n >= 2 && n <= 6 ? n - 1 : 0 };
   };
 
-  const GAP = 20; let next = 0, want = null, until = 0;
-  const R = KL.roland = { enabled: false, running: false, reply: null, onreply() {}, grid, bytes: { hello, tempo, sw, beat, askTempo, readTempo },
+  const GAP = 20, PATIENCE = 350; let next = 0, want = null, until = 0;
+  const R = KL.roland = { enabled: false, running: false, reply: null, sure: false, deaf: false, onreply() {}, grid, bytes: { hello, tempo, sw, beat, plain, askTempo, askStatus, readTempo, readStatus },
     get on() { return R.enabled && KL.midiIn.sysexOk && !!KL.midiIn.out; },
-    connect() { if (!R.on) return; R.reply = null; next = 0; R.running = false; for (const ms of [0, 150, 450]) setTimeout(() => R.on && !R.running && (send(hello()), want && push()), ms); }, // über Bluetooth kann die erste Anmeldung verloren gehen
+    // Die App schweigt nur, wenn das Klavier nachweislich antwortet
+    get ready() { return R.on && R.reply !== null && !R.deaf; },
+    connect() { if (!R.on) return; R.reply = null; R.deaf = false; next = 0; R.running = false; for (const ms of [0, 150, 450]) setTimeout(() => R.on && !R.running && (send(hello()), want && push()), ms); }, // über Bluetooth kann die erste Anmeldung verloren gehen
     set(bpm, code) { want = [Math.min(500, Math.max(10, bpm)), code]; if (R.on) push(); },
-    prepare() { send(hello()); send(sw(false)); push(false); },
-    start(at) { R.running = true; until = at; send(sw(true), at); },
+    prepare() { send(hello()); send(sw(false)); send(plain()); push(false); },
+    start(at) { R.running = true; R.sure = false; until = at; send(sw(true), at); for (const ms of [60, 180]) send(askStatus(), at + ms); },
+    // Meldet das Klavier sein Metronom nach dem Start nicht als laufend, übernimmt die App
+    failed() { if (!R.running || R.sure || performance.now() < until + PATIENCE) return false; R.stop(); R.deaf = true; R.onreply(); return true; },
     stop(at = performance.now()) { if (!R.running) return; R.running = false; send(sw(false), Math.max(at, until + GAP)); },
-    receive(d) { const t = readTempo(d); if (t !== null) { R.reply = t; R.onreply(); } }
+    receive(d) { const t = readTempo(d); if (t !== null) { R.reply = t; R.onreply(); } if (readStatus(d) && R.running && performance.now() >= until) R.sure = true; }
   };
   // Zwischen zwei Befehlen etwas Abstand; Start und Stopp tragen ihren genauen Zeitpunkt
   const send = (bytes, at) => { const now = performance.now(); if (at === undefined) { at = Math.max(now, next); next = at + GAP; } try { KL.midiIn.out?.send(bytes, at); } catch { /* gerade abgezogen */ } };

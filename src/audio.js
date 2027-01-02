@@ -45,9 +45,12 @@
   let queued = [];
   audio.note = (m, vel, when, dur) => { const v = play(m, vel, when, app); if (!v) return; release(v, when + dur); queued.push(v); if (queued.length > 200) queued = queued.slice(-100); };
   audio.click = (when, strong) => {
-    const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = strong ? 1650 : 1100;
-    g.gain.setValueAtTime(strong ? .5 : .3, when); g.gain.exponentialRampToValueAtTime(.001, when + .05);
-    o.connect(g).connect(master); o.start(when); o.stop(when + .06); queued.push({ s: o, g });
+    // Die Eins klingt als helles Glöckchen, die übrigen Schläge als kurzes, tieferes Klopfen
+    for (const [hz, vol, len] of strong ? [[2093, .5, .16], [4186, .2, .09]] : [[880, .5, .045]]) {
+      const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = hz;
+      g.gain.setValueAtTime(vol, when); g.gain.exponentialRampToValueAtTime(.001, when + len);
+      o.connect(g).connect(master); o.start(when); o.stop(when + len + .01); queued.push({ s: o, g });
+    }
   };
   audio.hush = () => { queued.forEach(v => { try { v.s.stop(); } catch { /* schon beendet */ } }); queued = []; };
 })();

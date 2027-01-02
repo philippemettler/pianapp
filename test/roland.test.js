@@ -13,6 +13,10 @@ test('Tempo-Antwort wird gelesen, Fremdes ignoriert', () => {
   A.equal(B.readTempo([0xf0, 0x41, 0x10, 0, 0, 0, 0x28, 0x12, 1, 0, 1, 8, 0, 72, 46, 0xf7]), 72);
   A.equal(B.readTempo([0xf0, 0x41, 0x10, 0, 0, 0, 0x28, 0x12, 1, 0, 1, 8, 0, 72, 45, 0xf7]), null); A.equal(B.readTempo([0xf0, 0x7e, 0xf7]), null);
 });
+test('Status des Klavier-Metronoms wird gelesen', () => {
+  const st = v => [0xf0, 0x41, 0x10, 0, 0, 0, 0x28, 0x12, 1, 0, 1, 15, v, 111 - v, 0xf7];
+  A.equal(B.readStatus(st(1)), true); A.equal(B.readStatus(st(0)), false); A.equal(B.readStatus([0xf0, 0x7e, 0xf7]), null); A.equal(B.readTempo(st(1)), null);
+});
 test('Taktart für das Klavier', () => {
   const p = (ts, ...bars) => ({ ts, bars });
   A.deepEqual(grid(p(4, {}, {}), 0, 1), { code: 3 }); A.deepEqual(grid(p(3, { sig: '3/4' }), 0, 0), { code: 2 });
