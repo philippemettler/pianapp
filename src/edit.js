@@ -1,0 +1,61 @@
+// Noten von Hand berichtigen: Tonhöhe, Notenwert, Einsatz, neue Töne. Keine Browser-Abhängigkeiten.
+// Gerechnet wird in den Spuren eines eingelesenen Stücks: Ton = [midi, on, dur, name, Stimme, Finger], Viertel = 480.
+// Jede Funktion ändert die übergebene Spur und gibt den betroffenen Ton zurück, oder null, wenn im Takt kein Platz ist.
+(() => {
+  const Q = 480, EPS = 20, MIN = Q / 4, LET = [0, 2, 4, 5, 7, 9, 11], SHARP = [3, 0, 4, 1, 5, 2, 6]; // f c g d a e h
+  const VALUES = [[4, 'Ganze'], [3, 'Punktierte Halbe'], [2, 'Halbe'], [1.5, 'Punktierte Viertel'], [1, 'Viertel'], [.75, 'Punktierte Achtel'], [.5, 'Achtel'], [.25, 'Sechzehntel']];
+  const barAt = (d, t) => { let a = 0; for (const [len, , c = 1] of d.bars) for (let i = 0; i < c; i++) { if (t < a + len - EPS) return [a, a + len]; a += len; } return [a, a]; };
+  const keep = m => m >= 21 && m <= 108;
+  // Tonleiterschritte innerhalb der Tonart
+  const step = (m, n, key) => { const scale = LET.map(x => (x + key * 7 + 84) % 12), dir = Math.sign(n); for (let i = Math.abs(n); i; i--) { let x = m + dir; while (!scale.includes((x + 120) % 12)) x += dir; if (!keep(x)) break; m = x; } return m; };
+  // Stufe im Liniensystem (c0 = 0, d0 = 1 …) mit den Vorzeichen der Tonart
+  const natural = (s, key) => { const l = (s % 7 + 7) % 7, acc = key > 0 && SHARP.slice(0, key).includes(l) ? 1 : key < 0 && SHARP.slice(key).includes(l) ? -1 : 0; return 12 * (Math.floor(s / 7) + 1) + LET[l] + acc; };
+  // Deutscher Tonname, in der Tonart geschrieben wie im Notenbild
+  const name = (m, key) => { let p = key - 3; while ((p * 7 % 12 + 12) % 12 !== m % 12) p++; const a = Math.floor((p + 1) / 7), l = 'FCGDAEH'[p + 1 - 7 * a]; return a === -1 && l === 'H' ? 'B' : l + (a < 0 ? '♭' : '♯').repeat(Math.abs(a)); };
+  const sort = l => l.sort((a, b) => a[1] - b[1]);
+  const pitch = (l, n, m) => { if (!keep(m)) return null; n[0] = m; n[3] = 0; return n; };
+  const voice = n => n[4] ?? 1, end = g => Math.max(...g.map(n => n[1] + n[2]));
+  // Der Akkord, zu dem ein Ton gehört, und was im selben Takt in derselben Stimme danach kommt
+  const around = (d, l, n) => {
+    const [, stop] = barAt(d, n[1]), mine = l.filter(x => voice(x) === voice(n)), own = mine.filter(x => Math.abs(x[1] - n[1]) < EPS && Math.abs(x[2] - n[2]) < EPS), rest = [];
+    for (const x of sort(mine.filter(x => x[1] >= n[1] + EPS && x[1] < stop - EPS))) { const g = rest.at(-1); if (g && x[1] - g[0][1] < EPS) g.push(x); else rest.push([x]); }
+    const all = [own, ...rest], many = all.some((g, i) => i && end(all[i - 1]) > g[0][1] + EPS); // mehrstimmig: nichts verschieben
+    return { own, rest, many, stop: Math.max(stop, ...rest.map(end), end(own)) };
+  };
+  // Folgende Töne nach hinten schieben. Pausen fangen es auf; ist der Takt voll, wird der nächste Ton kürzer.
+  const push = (rest, from, stop) => {
+    const plan = cut => { let t = from; return rest.map((g, i) => { const on = Math.max(g[0][1], t), len = end(g) - g[0][1] - (i ? 0 : cut); t = on + len; return { g, on, t, cut: i ? 0 : cut }; }); };
+    let p = plan(0); const over = (p.at(-1)?.t ?? from) - stop;
+    if (over > EPS) { if (!rest.length || Math.min(...rest[0].map(n => n[2])) - over < MIN - 1) return false; p = plan(over); if (p.at(-1).t - stop > EPS) return false; }
+    for (const { g, on, cut } of p) { const by = on - g[0][1]; for (const n of g) { n[1] += by; n[2] -= cut; } } return true;
+  };
+  const value = (d, l, n, beats) => {
+    const { own, rest, many, stop } = around(d, l, n), len = beats * Q, was = n[1] + n[2], now = n[1] + len; if (now > stop + EPS) return null;
+    if (!many) { if (now > was) { if (!push(rest, now, stop)) return null; } else { let t = was; for (const g of rest) { if (g[0][1] - t > EPS) break; t = end(g); for (const x of g) x[1] += now - was; } } }
+    for (const x of own) x[2] = len; sort(l); return n;
+  };
+  const move = (d, l, n, beats) => {
+    const { own, rest, many, stop } = around(d, l, n), by = beats * Q, [start] = barAt(d, n[1]), on = n[1] + by; if (on < start - EPS) return null;
+    if (by < 0) { if (!many && l.some(x => voice(x) === voice(n) && !own.includes(x) && x[1] < n[1] - EPS && x[1] + x[2] > on + EPS)) return null; }
+    else if (many ? on + n[2] > stop + EPS : !push(rest, on + n[2], stop)) return null;
+    for (const x of own) x[1] += by; sort(l); return n;
+  };
+  // Neuer Ton ab einem Zeitpunkt: füllt eine Pause bis höchstens eine Viertel, teilt einen klingenden Ton oder kommt zum Akkord dazu
+  const insert = (d, l, m, t) => {
+    const [a, b] = barAt(d, t); if (!keep(m) || b <= a) return null;
+    const mates = l.filter(x => Math.abs(x[1] - t) < EPS); if (mates.some(x => x[0] === m)) return null;
+    const last = sort(l.filter(x => x[1] < t - EPS)).at(-1), held = l.filter(x => x[1] < t - EPS && x[1] + x[2] > t + EPS); let on = t, len, v = last ?? l[0];
+    if (mates.length) [v, on, len] = [mates[0], mates[0][1], mates[0][2]];
+    else {
+      const next = Math.min(b, ...l.filter(x => x[1] > t + EPS).map(x => x[1])); len = Math.min(Q, next - t);
+      if (held.length) { v = held[0]; len = Math.min(next, Math.max(...held.map(x => x[1] + x[2]))) - t; for (const x of held) x[2] = t - x[1]; }
+    }
+    if (len < EPS) return null; const n = [m, on, len, 0, v ? voice(v) : 1]; l.push(n); sort(l); return n;
+  };
+  // Zeitpunkt eines Tippens: bestehende Einsätze und ganze Schläge ziehen stärker an als halbe
+  const snap = (d, l, t) => {
+    const [a, b] = barAt(d, Math.max(0, t)), near = (c, tol) => c.filter(x => x >= a - EPS && x < b - EPS && Math.abs(x - t) <= tol).sort((x, y) => Math.abs(x - t) - Math.abs(y - t))[0], half = a + Math.round((t - a) / (Q / 2)) * Q / 2;
+    return near(l.map(n => n[1]), Q * .3) ?? near([a + Math.round((t - a) / Q) * Q], Q * .3) ?? Math.max(a, Math.min(b - Q / 2, half));
+  };
+  KL.edit = { VALUES, name, step, natural, pitch, value, move, insert, snap };
+})();
