@@ -105,11 +105,11 @@
     return out;
   };
 
-  const readXml = (s, photo) => {
+  const readXml = (s, photo, plain) => {
     const root = photo ? join(s.map(parseXml)) : parseXml(s), score = kid(root, 'score-partwise');
     if (!score) fail(kid(root, 'score-timewise') ? 'Diese MusicXML-Datei ist taktweise statt stimmenweise aufgebaut. Exportiere sie als „partwise“.' : 'Das ist keine MusicXML-Datei.');
     const names = Object.fromEntries(kids(kid(score, 'part-list'), 'score-part').map(p => [p.a.id, val(p, 'part-name')])), parts = kids(score, 'part');
-    const N = Math.max(0, ...parts.map(p => kids(p, 'measure').length)), ms = Array.from({ length: N }, () => ({ len: 0, tracks: {}, chords: [] })), labels = new Map(); let tempo = 0, key = null, count = 0;
+    const N = Math.max(0, ...parts.map(p => kids(p, 'measure').length)), ms = Array.from({ length: N }, () => ({ len: 0, tracks: {}, chords: [] })), labels = new Map(), clefs = {}; let tempo = 0, key = null, count = 0;
     parts.forEach((part, pi) => {
       let div = 1, sig = '4/4', shift = 0, staves = 1, ending = null;
       kids(part, 'measure').forEach((me, i) => {
@@ -119,6 +119,7 @@
           if (e.t === 'attributes') {
             div = +val(e, 'divisions') || div; staves = +val(e, 'staves') || staves;
             const f = val(e, 'key', 'fifths'); if (f !== '' && key === null) key = Math.max(-7, Math.min(7, +f || 0));
+            for (const c of kids(e, 'clef')) clefs[pi * 10 + (+c.a.number || 1)] ??= val(c, 'sign').toLowerCase();
             const tm = kid(e, 'time'), beats = val(tm, 'beats').split('+').reduce((a, x) => a + +x, 0), bt = +val(tm, 'beat-type'); if (beats > 0 && bt > 0) sig = beats + '/' + bt;
             const tp = kid(e, 'transpose'); if (tp) shift = (+val(tp, 'chromatic') || 0) + 12 * (+val(tp, 'octave-change') || 0);
           } else if (e.t === 'backup') pos -= T(+val(e, 'duration') || 0);
@@ -130,7 +131,7 @@
             if (++count > MAX) fail(TOO_BIG);
             const l = val(p, 'step').toLowerCase(), al = Math.round(+val(p, 'alter') || 0), oct = +val(p, 'octave'), i7 = LETTERS.indexOf(l); if (i7 < 0 || !Number.isFinite(oct)) fail(BROKEN);
             const midi = [0, 2, 4, 5, 7, 9, 11][i7] + al + (oct + 1) * 12 + shift, staff = Math.max(1, Math.min(staves, +val(e, 'staff') || 1)), id = pi * 10 + staff;
-            if (!labels.has(id)) labels.set(id, { pi, staff, name: names[part.a.id] || `Stimme ${pi + 1}` });
+            if (!labels.has(id)) labels.set(id, { pi, staff, clef: clefs[id], name: names[part.a.id] || `Stimme ${pi + 1}` });
             const ties = (photo ? ['tie', 'tied', 'slur'].flatMap(t => deep(e, t)) : kids(e, 'tie')).map(x => x.a.type), // Der Fotoleser verwechselt Halte- und Bindebogen; assemble verbindet nur gleiche Töne ohne Lücke
               fin = +(deep(e, 'fingering')[0]?.x.trim()) || 0;
             (M.tracks[id] ||= []).push({ n: [midi, at, d, shift || Math.abs(al) > 2 ? 0 : l + acc(al) + oct, +val(e, 'voice') || 1, fin >= 1 && fin <= 5 ? fin : 0], stop: ties.includes('stop'), start: ties.includes('start') });
@@ -154,7 +155,7 @@
     });
     const by = kids(kid(score, 'identification'), 'creator');
     if (photo) ms.forEach((m, i) => { const [a, b] = (m.sig || '4/4').split('/').map(Number), full = a * 4 / b * Q; if (m.max !== full && !(i === 0 && m.max < full) && !(i === N - 1 && m.max < full) || parts.some(p => kids(p, 'measure')[i]?.bad)) m.doubt = true; });
-    return assemble({ ms, labels, title: val(score, 'work', 'work-title') || val(score, 'movement-title'), by: (by.find(c => c.a.type === 'composer') ?? by[0])?.x.trim() ?? '', tempo, key });
+    return assemble({ ms, labels, title: val(score, 'work', 'work-title') || val(score, 'movement-title'), by: (by.find(c => c.a.type === 'composer') ?? by[0])?.x.trim() ?? '', tempo, key, plain });
   };
 
   // Der Fotoleser nennt Noten Spalte für Spalte von links nach rechts mit richtigen Werten, verschiebt aber die Zeiten, wenn die Hände verschieden lange Noten haben.
@@ -208,7 +209,7 @@
   };
 
   // Takte in Spielreihenfolge zu Spuren zusammensetzen
-  const assemble = ({ ms, labels, title, by, tempo, key }) => {
+  const assemble = ({ ms, labels, title, by, tempo, key, plain }) => {
     const N = ms.length;
     ms.forEach((m, i) => {
       const [a, b] = (m.sig ||= '4/4').split('/').map(Number), full = a * 4 / b * Q; m.len = full;
@@ -216,10 +217,10 @@
       if (i === 0 && m.max < full) { const d = full - m.max; for (const l of Object.values(m.tracks)) l.forEach(x => { x.n[1] += d; }); m.chords.forEach(c => { c[0] += d; }); } // Auftakt: vorne mit Pause füllen
       else if (m.max > full || (m.implicit && i < N - 1)) m.len = Math.max(Q / 4, Math.round(m.max / (Q / 4)) * Q / 4);
     });
-    const tracks = new Map([...labels].sort((a, b) => a[0] - b[0]).map(([id, l]) => [id, { name: l.name + ([...labels.values()].some(x => x.pi === l.pi && x.staff !== l.staff) ? `, ${['oberes', 'unteres'][l.staff - 1] ?? l.staff + '.'} System` : ''), part: l.pi, n: [] }]));
+    const tracks = new Map([...labels].sort((a, b) => a[0] - b[0]).map(([id, l]) => [id, { name: l.name + ([...labels.values()].some(x => x.pi === l.pi && x.staff !== l.staff) ? `, ${['oberes', 'unteres'][l.staff - 1] ?? l.staff + '.'} System` : ''), part: l.pi, ...(plain && { clef: l.clef === 'f' ? 'f' : 'g' }), n: [] }]));
     if (!tracks.size) fail('In dieser Datei sind keine Noten.');
     const bars = [], chords = [], doubt = [], open = new Map(); let t = 0, total = 0;
-    for (const i of playOrder(ms)) {
+    for (const i of plain ? ms.keys() : playOrder(ms)) {
       const m = ms[i];
       for (const [id, l] of Object.entries(m.tracks)) for (const x of l) {
         const k = id + ':' + x.n[0], prev = open.get(k), on = t + x.n[1];
@@ -274,7 +275,9 @@
   };
 
   const barList = d => { const out = []; let t = 0; for (const [len, sig, c = 1] of d.bars) for (let i = 0; i < c; i++) { out.push({ t, len, sig }); t += len; } return out; };
-  const readPhotos = xmls => { try { return finish(readXml(xmls, true)); } catch (e) { if (e.user) throw e; fail('Auf dem Foto habe ich keine Klaviernoten gefunden.'); } };
+  // rows: Takte je System und Seite, für das Durchgehen Takt für Takt. Dort zählen die Takte, wie sie auf dem Blatt stehen, ohne Wiederholungen
+  const rowsOf = x => { const p = kids(kid(parseXml(x), 'score-partwise'), 'part').map(p => kids(p, 'measure')).sort((a, b) => b.length - a.length)[0] || [], out = []; for (const m of p) { if (!out.length || kids(m, 'print').some(c => c.a['new-system'] === 'yes')) out.push(0); out[out.length - 1]++; } return out; };
+  const readPhotos = (xmls, plain) => { try { const d = finish(readXml(xmls, true, plain)); return plain ? { ...d, rows: xmls.map(rowsOf) } : d; } catch (e) { if (e.user) throw e; fail('Auf dem Foto habe ich keine Klaviernoten gefunden.'); } };
   const read = async (u8, file = '', onpage) => {
     if (u8.length > 2e7) fail(TOO_BIG);
     let d; const head = String.fromCharCode(...u8.subarray(0, 4)), pdf = text(u8.subarray(0, 1024)).includes('%PDF-');

@@ -69,5 +69,19 @@
     const tracks = d.tracks.map(x => ({ ...x, n: x.n.map(n => [n[0], Math.max(0, n[1] + shift[at(n[1])]), ...n.slice(2)]) })), count = Math.max(1, Math.ceil(Math.max(...tracks.flatMap(x => x.n.map(n => n[1] + n[2]))) / N - .05));
     return { tracks, bars: [[N, sig, count]], chords: (d.chords || []).map(([t, c]) => [Math.max(0, t + shift[at(t)]), c]), from: 0, to: count - 1 };
   };
-  KL.edit = { VALUES, METERS, meter, name, step, natural, pitch, value, move, insert, snap };
+  // ---------- Takt für Takt: Die Taktstriche auf dem Foto geben die Takte vor ----------
+  // from[j] ist der gelesene Takt für den j-ten Takt auf dem Foto, null für keinen
+  const remap = (d, from, sig) => {
+    const [a, b] = sig.split('/').map(Number), N = a * 4 * Q / b, B = []; let t = 0; for (const [len, , c = 1] of d.bars) for (let i = 0; i < c; i++) { B.push([t, len]); t += len; }
+    const tracks = d.tracks.map(x => ({ ...x, n: from.flatMap((i, j) => !B[i] ? [] : x.n.filter(n => n[1] >= B[i][0] - EPS && n[1] < B[i][0] + Math.min(N, B[i][1]) - EPS).map(n => { const on = Math.max(0, n[1] - B[i][0]), over = n[1] + n[2] - B[i][0] - B[i][1]; return [n[0], j * N + on, over > EPS && from[j + 1] === i + 1 && B[i][1] === N ? n[2] : Math.min(n[2], N - on), ...n.slice(3)]; })) }));
+    return { tracks, bars: [[N, sig, from.length]], chords: (d.chords || []).flatMap(([t, c]) => from.flatMap((i, j) => B[i] && t >= B[i][0] - EPS && t < B[i][0] + Math.min(N, B[i][1]) - EPS ? [[j * N + t - B[i][0], c]] : [])), from: 0, to: from.length - 1, doubt: from.flatMap((i, j) => B[i] && (d.doubt || []).includes(i + 1) ? [j + 1] : []) };
+  };
+  const stepOf = (m, key) => { for (let s = Math.floor(m / 12 - 1) * 7 - 1; s < m; s++) if (natural(s, key) === m) return s; return null; }; // null: nicht in der Tonart
+  // Andere Vorzeichen: Die Töne behalten ihren Platz auf den Linien; was ein eigenes Vorzeichen hatte, bleibt
+  const rekey = (l, was, key) => l.map(n => { const s = stepOf(n[0], was), m = s === null ? n[0] : natural(s, key); return m === n[0] ? [...n] : [m, n[1], n[2], 0, ...n.slice(4)]; });
+  // Anderer Schlüssel: gleicher Platz auf den Linien, zwölf Stufen tiefer oder höher
+  const reclef = (l, by, key) => l.map(n => { let s = stepOf(n[0], key), off = 0; if (s === null) { s = stepOf(n[0] - 1, key); off = 1; } if (s === null) return [...n]; const m = natural(s + by, key) + off; return keep(m) ? [m, n[1], n[2], 0, ...n.slice(4)] : [...n]; });
+  // Erster Takt: Töne ans Ende rücken (Auftakt) oder an den Anfang
+  const upbeat = (d, on) => { const N = d.bars[0][0], ns = d.tracks.flatMap(x => x.n.filter(n => n[1] < N - EPS)); if (!ns.length) return d.tracks; const by = on ? N - Math.max(...ns.map(n => n[1] + n[2])) : -Math.min(...ns.map(n => n[1])); return d.tracks.map(x => ({ ...x, n: x.n.map(n => n[1] < N - EPS && Math.abs(by) > EPS && n[1] + by >= 0 ? [n[0], n[1] + by, ...n.slice(2)] : n) })); };
+  KL.edit = { VALUES, METERS, meter, remap, rekey, reclef, upbeat, name, step, natural, pitch, value, move, insert, snap };
 })();
