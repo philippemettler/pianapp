@@ -41,7 +41,7 @@ const shots = process.argv[2], T = { html: 'text/html', js: 'text/javascript', p
     await tipp(); const [ex, ey] = await mitte(); await p.click('#i-add'); A.ok(await p.isVisible('#i-note')); await p.mouse.click(ex, ey - 20); await p.waitForTimeout(150); A.equal(await zahl(), vor + 1); A.equal(await p.locator('.ring').count(), 1); await tue('Rückgängig'); A.equal(await zahl(), vor);
     // Die Seite bleibt nach Änderungen und nach dem Speichern an ihrem Ort
     const hoehe = () => p.evaluate(() => document.querySelector('main').scrollTop), letzter = p.locator('#i-score .vf-notehead').last(); await letzter.evaluate(e => e.scrollIntoView({ block: 'center' })); const z = await letzter.boundingBox(); await p.mouse.click(z.x + z.width / 2, z.y + z.height / 2); const da = await hoehe(); A.ok(da > 0);
-    for (const t of ['Tiefer', 'Höher', 'Speichern']) { await tue(t); A.ok(Math.abs(await hoehe() - da) < 12, `${n} ${t}: Seite springt von ${da} auf ${await hoehe()}`); } A.match(await p.textContent('#i-note'), /^Gespeichert/); A.equal(await p.locator('.ring').count(), 1);
+    for (const t of ['Tiefer', 'Höher', 'Speichern']) { await tue(t); A.ok(Math.abs(await hoehe() - da) < 12, `${n} ${t}: Seite springt von ${da} auf ${await hoehe()}`); } A.equal(await p.locator('#i-fix button:text-is("Gespeichert"):disabled').count(), 1); A.ok(await p.evaluate(() => Object.keys(localStorage).some(k => /^unterricht\.v1/.test(k) && JSON.parse(localStorage[k]).own?.some(o => o.title === 'Testlied')))); A.equal(await p.locator('.ring').count(), 1);
     await p.click('#i-go'); await p.waitForFunction(() => /„Testlied“ ist gespeichert/.test(document.querySelector('#i-wait')?.textContent));
     // Foto: als Seite speichern
     await p.setInputFiles('#i-file', [file('a.jpg', jpg, 'image/jpeg')]); await p.waitForSelector('#u-title'); await p.fill('#u-title', '<b>Menuett'); await p.setInputFiles('#u-act input', file('b.jpg', jpg, 'image/jpeg')); await p.waitForFunction(() => document.querySelectorAll('#u-shots img').length === 2); await p.waitForTimeout(150); await shot('2-foto'); await fit('Foto');
@@ -73,7 +73,7 @@ const shots = process.argv[2], T = { html: 'text/html', js: 'text/javascript', p
   }));
   console.log('Wechsel in Ordnung');
   // Beide Versionen nebeneinander installiert, offline
-  const c = await b.newContext(), p = await c.newPage(); p.on('pageerror', e => errs.push(e.stack)); await p.goto(root); await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForFunction(() => navigator.serviceWorker.controller);
+  const c = await b.newContext(), p = await c.newPage(); p.on('pageerror', e => errs.push(e.stack)); await p.goto(root); await p.waitForFunction(() => crossOriginIsolated && navigator.serviceWorker.controller); // die App lädt hier einmal von selbst neu
   await p.goto(url); A.equal(await p.title(), 'PianApp Unterricht', 'die Hauptversion fängt den Unterordner nicht ab'); await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForTimeout(500); await c.setOffline(true); srv.closeAllConnections(); srv.close();
   await p.reload(); A.equal(await p.title(), 'PianApp Unterricht'); await p.goto(root); A.equal(await p.title(), 'PianApp');
   A.deepEqual(errs, []); await b.close(); console.log('Unterricht in Ordnung');

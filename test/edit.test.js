@@ -26,3 +26,15 @@ test('Tonhöhe folgt der Tonart', () => {
   A.equal(E.natural(28, 0), 60); A.equal(E.natural(38, 0), 77); A.equal(E.natural(38, 1), 78); A.equal(E.natural(34, -1), 70); A.equal(E.natural(26, 0), 57);
   A.deepEqual([60, 61, 63, 66, 68, 70, 71].map(m => E.name(m, 0)), ['C', 'C♯', 'E♭', 'F♯', 'G♯', 'B', 'H']); A.equal(E.name(68, -3), 'A♭');
 });
+test('Achteltriole', () => { const l = L([60, 0, 1], [62, 1, 1]); for (let i = 0; i < 2; i++) E.value(d, l, l[i], 1 / 3); A.deepEqual(l.map(n => [n[1], n[2]]), [[0, 160], [160, 160]]); });
+const M = (bars, l, sig) => { const r = E.meter({ bars, tracks: [{ n: l }], chords: [[0, 'C']] }, sig); return [r.bars, S(r.tracks[0].n).map(n => n.slice(1)), r.to]; };
+test('Taktart: leere Enden abschneiden, sonst neu einteilen', () => {
+  A.deepEqual(M([[1920, '4/4', 2]], L([60, 0, 1], [60, 1, 2], [60, 4, 3]), '3/4'), [[[1440, '3/4', 2]], [[0, 1], [1, 2], [3, 3]], 1]);
+  A.deepEqual(M([[1920, '4/4', 2]], L(...[0, 1, 2, 3, 4, 5].map(t => [60, t, 1])), '3/4'), [[[1440, '3/4', 2]], [0, 1, 2, 3, 4, 5].map(t => [t, 1]), 1]);
+  A.deepEqual(M([[1440, '3/4', 4]], L(...[0, 4, 8].map(t => [60, t, 4])), '4/4'), [[[1920, '4/4', 3]], [[0, 4], [4, 4], [8, 4]], 2]);
+});
+test('Taktart: Auftakt bleibt vor dem ersten Taktstrich', () => {
+  A.deepEqual(M([[1920, '4/4', 2]], L([60, 3, 1], [60, 4, 3]), '3/4'), [[[1440, '3/4', 2]], [[2, 1], [3, 3]], 1]);
+  A.deepEqual(M([[1920, '4/4', 3]], L([60, 3, 1], ...[4, 5, 6, 7, 8, 9].map(t => [60, t, 1])), '3/4'), [[[1440, '3/4', 3]], [2, 3, 4, 5, 6, 7, 8].map(t => [t, 1]), 2]);
+  A.deepEqual(M([[480, '1/4', 1], [1440, '3/4', 1]], L([60, 0, 1], [60, 1, 3]), '4/4'), [[[1920, '4/4', 2]], [[3, 1], [4, 3]], 1]);
+});
