@@ -254,7 +254,7 @@
       <label class="check" id="i-foldrow"><input type="checkbox" id="i-fold" ${d.fold ? 'checked' : ''}><span id="i-foldt"></span></label>
       <p class="err" id="i-err" role="alert"></p><div class="row"><button class="main" id="i-go">${U ? 'Speichern' : 'Speichern und üben'}</button><button id="i-no">Abbrechen</button><button id="i-mid">Als MIDI-Datei speichern</button></div>
       <h2 style="margin-top:30px">Vorschau</h2>${d.pdf ? `<p class="soft" id="i-pdf">Aus dem PDF gelesen. Vergleiche die Vorschau mit deinen Noten.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>${n > d.doubt.length ? ', dort ging der Rhythmus nicht auf' : ''}.` : ''}</p>` : ''}${d.kreise ? '<div id="i-kreise"></div>' : d.shots ? `<p class="soft" id="i-shot">Aus dem Foto gelesen. Vergleiche die Vorschau mit deinen Noten, beim Lesen können Fehler passieren.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).map(Number).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>, dort geht der Rhythmus nicht auf.` : ''}</p><div class="shots" id="i-shots"></div>` : ''}<p class="soft" id="i-info"></p>${fix ? '<p class="soft">Stimmt etwas nicht? Tippe einen Ton an, um ihn zu ändern, oder zieh ihn danach höher oder tiefer. Fehlt einer, wähle „Ton einfügen“.</p>' : ''}<div id="i-score"></div>${fix ? '<div id="i-fix"></div>' : ''}</div>`;
-    let piece = null, view = null, sel = null, adding = false, note = '', flat = null, dragged = false; const undo = [], E = KL.edit;
+    let piece = null, view = null, sel = null, adding = false, note = '', flat = null, dragged = false, spot = null; const undo = [], E = KL.edit;
     // Einzelne Töne berichtigen: Kopf im Notenbild → Ton in der Spur, aus der er stammt
     const origin = () => { let from = 0, left = d.from; for (const [len, , c = 1] of d.bars) { const n = Math.min(left, c); from += n * len; left -= n; } return from; };
     const source = h => {
@@ -265,7 +265,7 @@
     // f ändert eine Kopie der Spur und gibt den Ton zurück, der markiert bleibt; null heisst: kein Platz
     const change = (ti, f, no = 'Dafür ist in diesem Takt kein Platz. Kürze oder lösche zuerst einen anderen Ton.') => {
       const next = structuredClone(d.tracks), l = next[ti].n, n = f(l); if (n === null) { note = no; return bar(); }
-      undo.push(d.tracks); d.tracks = next; note = ''; sel = n ? { at: { ti, ni: l.indexOf(n) } } : null; show();
+      undo.push(d.tracks); d.tracks = next; note = ''; sel = n ? { at: { ti, ni: l.indexOf(n) } } : null; if (n) spot = n[1]; show(true);
     };
     const edit = (f, no) => change(sel.at.ti, l => f(l, l[sel.at.ni]), no), high = (n, m) => edit((l, x) => E.pitch(l, x, m), 'Weiter reicht die Tastatur nicht.');
     const label = m => `${E.name(m, d.key)}, Oktave ${Math.floor(m / 12) - 1}`;
@@ -280,7 +280,8 @@
       }
       const add = B(adding ? 'Einfügen abbrechen' : 'Ton einfügen', () => { adding = !adding; sel = null; note = adding ? 'Tippe im Notenbild auf die Stelle, wo der Ton hingehört.' : ''; bar(); }); add.id = 'i-add';
       if (note) { const p = document.createElement('p'); p.id = 'i-note'; p.setAttribute('role', 'status'); p.textContent = note; out.push(p); }
-      const last = [...(piece ? [add] : []), ...(undo.length ? [B('Rückgängig', () => { d.tracks = undo.pop(); sel = null; note = ''; show(); })] : [])]; if (n) out[1].append(...last); else out.push(row(...last)); box.replaceChildren(...out);
+      const last = [...(piece ? [add] : []), ...(undo.length || n ? [B('Rückgängig', () => { d.tracks = undo.pop(); sel = null; note = ''; show(true); }), B('Speichern', async () => { if (!piece) return; if (await store()) note = 'Gespeichert. Du kannst hier weiter bearbeiten.'; if (preview === show) bar(); })] : [])]; last.slice(piece ? 1 : 0).forEach(b => { b.disabled = !undo.length; }); if (n) out[1].append(...last); // gesperrt statt versteckt, damit die Leiste gleich hoch bleibt
+      else out.push(row(...last)); box.replaceChildren(...out);
       // Der markierte Ton soll nicht unter der Leiste oder der Kopfzeile liegen
       const r = $('#i-score .ring')?.getBoundingClientRect(), b = box.getBoundingClientRect(), t = main.getBoundingClientRect().top; if (r && r.bottom > b.top - 16) main.scrollTop += r.bottom - b.top + 16; else if (r && r.top < t + 30) main.scrollTop -= t + 30 - r.top;
     };
@@ -290,19 +291,21 @@
       adding = false; change(want, l => E.insert(d, l, E.natural(p.step, d.key), E.snap(d, l, origin() + p.t * 480)), 'Hier lässt sich kein Ton einfügen.');
     };
     const tap = box => {
-      box.onclick = e => { if (dragged) { dragged = false; return; } const q = $('svg', box)?.getBoundingClientRect(); if (!q || !piece) return; const x = e.clientX - q.left, y = e.clientY - q.top; if (adding) return put(x, y); const h = view.head(x, y), at = h && source(h); note = ''; sel = at ? { h, at } : null; bar(); };
+      box.onclick = e => { if (dragged) { dragged = false; return; } const q = $('svg', box)?.getBoundingClientRect(); if (!q || !piece) return; const x = e.clientX - q.left, y = e.clientY - q.top; if (adding) return put(x, y); const h = view.head(x, y), at = h && source(h); note = ''; sel = at ? { h, at } : null; if (at) spot = d.tracks[at.ti].n[at.ni][1]; bar(); };
       // Nach einer Änderung bleibt der Ton markiert
       if (sel) { const { ti, ni } = sel.at, pc = d.tracks[ti].n[ni][0] % 12, h = view.heads.find(h => { if (KL.midi(piece.bars[h.bar][h.vo][h.idx].n[h.k]) % 12 !== pc) return false; const s = source(h); return s?.ti === ti && s.ni === ni; }); sel = h ? { h, at: sel.at } : null; }
       dragged = false; bar();
     };
-    const show = async () => {
-      const out = KL.imports.outside(d); $('#i-foldrow').hidden = !out; $('#i-foldt').textContent = `${out} ${out === 1 ? 'Ton liegt' : 'Töne liegen'} ausserhalb von 49 Tasten. Um Oktaven in den Bereich verschieben.`;
+    const show = async stay => {
+      const line = () => stay === true && view && spot !== null ? view.pos((spot - origin()) / 480).y : 0, was = line(), out = KL.imports.outside(d); $('#i-foldrow').hidden = !out; $('#i-foldt').textContent = `${out} ${out === 1 ? 'Ton liegt' : 'Töne liegen'} ausserhalb von 49 Tasten. Um Oktaven in den Bereich verschieben.`;
       const none = !d.roles.some((r, i) => 'rls'.includes(r || '-') && d.tracks[i].n.length); piece = none ? null : KL.imported({ ...d });
       if (piece && !flatten(piece).length) piece = null;
-      $('#i-err').textContent = piece ? '' : none ? 'Gib mindestens einer Hand eine Stimme.' : 'In diesen Takten haben deine Hände nichts zu spielen.'; $('#i-go').disabled = !piece; $('#i-info').textContent = '';
-      await KL.score.ready; const box = $('#i-score'); if (!box || preview !== show) return; box.replaceChildren(); view = null; if (!piece) { sel = null; if (fix) bar(); return; }
+      $('#i-err').textContent = piece ? '' : none ? 'Gib mindestens einer Hand eine Stimme.' : 'In diesen Takten haben deine Hände nichts zu spielen.'; $('#i-go').disabled = !piece; if (!piece) $('#i-info').textContent = '';
+      await KL.score.ready; const box = $('#i-score'); if (!box || preview !== show) return;
+      // Beim Neuzeichnen ist das Notenbild kurz leer; ohne feste Höhe spränge die Seite nach oben
+      const at = main.scrollTop; box.style.minHeight = box.offsetHeight + 'px'; box.replaceChildren(); view = null; if (!piece) { box.style.minHeight = ''; sel = null; if (fix) bar(); return; }
       const k = Math.min(fix ? 80 : 8, piece.bars.length); $('#i-info').textContent = `${k < piece.bars.length ? `Die ersten ${k} von ${piece.bars.length} Takten` : 'Alle Takte'}, Stufe ${piece.level}.${d.midi ? ' MIDI enthält keine Noten, nur Tasten und Zeiten. Hände und Notenwerte sind deshalb geschätzt.' : ''}`;
-      view = KL.score.render(box, piece, { from: 0, to: k - 1, fingers: S.set.fingers }); if (fix) tap(box);
+      view = KL.score.render(box, piece, { from: 0, to: k - 1, fingers: S.set.fingers }); box.style.minHeight = ''; main.scrollTop = at + line() - was; if (fix) tap(box); // bricht das Notenbild anders um, wandert die Seite mit dem Takt mit
     };
     setPreview(show); show();
     if (d.kreise) circles($('#i-kreise'), d, () => {
@@ -319,13 +322,16 @@
       a.href = u; a.download = title.replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.mid'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1e4);
     };
     $('#i-no').onclick = () => { setPreview(null); editor(); main.scrollTop = 0; };
-    $('#i-go').onclick = async () => {
-      if (!piece) return; const { shots, newId, ...keep } = d, before = S.own, prog = src.id && S.prog[src.id];
+    const store = async () => {
+      const { shots, newId, ...keep } = d, before = S.own, prog = src.id && S.prog[src.id];
       const x = { ...keep, id: src.id || newId || 'own-' + Date.now(), title: $('#i-t').value.trim() || 'Mein Song', tempo: Math.min(240, Math.max(30, num($('#i-bpm').value) || 80)) };
       S.own = src.id ? before.map(o => o.id === x.id ? x : o) : [...before, x];
       if (src.id && ['roles', 'from', 'to', 'fold'].some(k => String(src[k]) !== String(x[k]))) delete S.prog[x.id];
-      if (!save()) { S.own = before; if (prog) S.prog[src.id] = prog; save(); $('#i-err').textContent = 'Der Speicher dieses Browsers ist voll oder gesperrt. Lösche einen anderen importierten Song und versuche es noch einmal.'; return; }
-      if (shots) await KL.shots.put(shotKey(x.id), shots);
+      if (!save()) { S.own = before; if (prog) S.prog[src.id] = prog; save(); $('#i-err').textContent = note = 'Der Speicher dieses Browsers ist voll oder gesperrt. Lösche einen anderen importierten Song und versuche es noch einmal.'; return null; }
+      src = { ...x, roles: [...x.roles] }; if (shots) await KL.shots.put(shotKey(x.id), shots); return x;
+    };
+    $('#i-go').onclick = async () => {
+      if (!piece) return; const x = await store(); if (!x) return;
       if (U) { setPreview(null); return manage(`„${x.title}“ ist gespeichert.`); }
       practice(getItem(x.id), {});
     };
