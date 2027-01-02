@@ -24,6 +24,7 @@ Eine eingebettete Seite geht nicht, weil dort kein Web MIDI freigegeben ist. And
 - `PW=… CHROME=… node test/tempo.js [Bildordner]` prüft die automatische Temposteigerung
 - `PW=… CHROME=… node test/roland.js [Bildordner]` prüft das Klavier-Metronom mit simuliertem FP-30X
 - `PW=… CHROME=… node test/unterricht.js [Bildordner]` prüft die Unterricht-Version, auch neben der installierten Hauptversion und offline
+- `PW=… CHROME=… node test/editor.js` prüft Pausen löschen und dass die Seite beim Bearbeiten stehen bleibt
 - `PW=… CHROME=… node test/foto-haupt.js [Bildordner]` prüft Fotos und gescannte PDFs in der Hauptversion
 - `PW=… CHROME=… node test/foto.js [Bildordner]` liest ein nachgestelltes Foto mit dem echten Notenleser, dauert rund eine Minute
 - `PW=… CHROME=… node test/mobile.js [Bildordner]` prüft die Webversion auf Handy- und Tabletgrösse und offline
