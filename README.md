@@ -13,6 +13,7 @@ Eine eingebettete Seite geht nicht, weil dort kein Web MIDI freigegeben ist. And
 - `src/audio.js`, `midi.js`, `score.js`, `app.js` Klang, Eingang, Noten, Oberfläche
 - `src/roland.js` Metronom eines Roland FP-30X steuern (SysEx, Adressen von Roland nicht dokumentiert)
 - `src/logo.svg` Logo (Kopfzeile, Browser-Tab); `node tools/icons.js` erzeugt daraus die App-Icons `src/icon-*.png`
+- `src/edit.js` eingelesene Noten von Hand berichtigen: Tonhöhe, Notenwert, Einsatz, neue Töne. Wird ein Ton länger, fangen Pausen es auf, im vollen Takt wird der nächste Ton kürzer; ohne Platz ändert sich nichts
 - `src/shots.js`, `photo.js` Fotos der Noten in IndexedDB ablegen; Fotos mit dem Notenleser auslesen (siehe unten)
 - `src/profiles.js` Profile: Auswahl beim Start (ab zwei Profilen), anlegen, umbenennen, löschen
 - `node build.js` baut beide Versionen
@@ -42,6 +43,8 @@ Beide Versionen nehmen Fotos und PDFs an (`intake` in `src/app.js`). Ein PDF aus
 Neue Fotos stellen sich von selbst auf: `turn` in `src/circles.js` erkennt an den Notenlinien, ob das Blatt quer liegt, und am Schlüssel, wo oben ist. Kreisblätter haben keinen Schlüssel, dort hilft notfalls „Drehen“. „Zuschneiden“ schlägt die gefundenen Zeilen vor. Drehen und Zuschneiden rechnen ab dem Original (`src/shots.js`).
 
 ### Kreisnoten
+
+Vor dem Lesen normaler Noten blendet `plain` in `src/shots.js` farbige Handnotizen aus (abschaltbar, das gespeicherte Foto bleibt unverändert). Bleistift und schwarzer Stift lassen sich so nicht trennen; sind die gedruckten Noten selbst farbig, gehört der Haken weg.
 
 `src/circles.js` liest Anfängerblätter, auf denen die Töne nur Kreise auf fünf Linien sind, direkt aus den Bildpunkten und ohne Notenleser. „Noten auslesen“ schaut zuerst nach Kreisen und startet den Notenleser nur, wenn es keine sind.
 Jeder Kreis ist ein Viertel, gelesen im Violinschlüssel. Gibt es Kreise mit und ohne Kreuz, hält ein Kreis ohne Kreuz den Ton davor. Sind einzelne Kreise farbig, ist die schwarze Taste gemeint. Alle drei Annahmen und jeder Ton lassen sich in der App ändern.

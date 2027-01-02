@@ -114,7 +114,7 @@ header strong b{font-weight:400}@media(max-width:480px){header strong b{display:
 #k-act [aria-pressed=true]{background:var(--accent);color:#fff}
 .cut{position:relative;width:fit-content;margin:0 auto;overflow:hidden;border-radius:8px;touch-action:none;user-select:none}.cut img{display:block;max-width:100%;max-height:62vh;pointer-events:none}.rahmen{position:absolute;outline:2000px solid #14171f8c;border:2px solid #fff;cursor:move;touch-action:none}.rahmen i{position:absolute;width:44px;height:44px}.rahmen i::after{content:"";position:absolute;inset:12px;border-radius:50%;background:var(--accent);border:2px solid #fff}
 .rahmen [data-k=lo]{left:-22px;top:-22px;cursor:nwse-resize}.rahmen [data-k=ro]{right:-22px;top:-22px;cursor:nesw-resize}.rahmen [data-k=lu]{left:-22px;bottom:-22px;cursor:nesw-resize}.rahmen [data-k=ru]{right:-22px;bottom:-22px;cursor:nwse-resize}
-.ring{fill:#ffb02040;stroke:#ffb020;stroke-width:3}#i-fix:not(:empty){position:sticky;bottom:0;background:var(--paper);border-radius:16px;padding:12px;margin-top:12px;box-shadow:var(--card)}
+.ring{fill:#ffb02040;stroke:#ffb020;stroke-width:3}#i-score{user-select:none}.grip{fill:transparent;stroke:none;pointer-events:all;cursor:ns-resize;touch-action:none}#i-fix .row+.row,#i-fix p{margin-top:10px}#i-fix .row{gap:8px}#i-fix button{min-height:42px;padding:0 13px}#i-value{width:auto;flex:0 1 220px}@media(max-height:480px){#i-fix{display:flex;gap:8px;overflow-x:auto}#i-fix .row,#i-fix p{flex:none;flex-wrap:nowrap;margin:0!important;align-self:center}#i-value{width:170px;flex:none}}#i-fix:not(:empty){position:sticky;bottom:0;background:var(--paper);border-radius:16px;padding:12px;margin-top:12px;box-shadow:var(--card)}
 .players{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 26px}.players button{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:600;padding:8px 22px 8px 8px;border-radius:99px}.players button[aria-pressed=true]{background:var(--accent);color:#fff}.players i{font-style:normal;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#e4e8f0;color:var(--ink)}
 .foto .shots{padding:12px 0}.foto .shots img{max-width:min(100%,1100px)}body:has(.practice.foto) #kb{display:none}#fotos{width:min(1000px,96vw)}
 #more{display:none}
@@ -1689,6 +1689,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       const text = (s, x, y, cls) => { const t = document.createElementNS('http://www.w3.org/2000/svg', 'text'); t.textContent = s; t.setAttribute('x', x); t.setAttribute('y', y); t.setAttribute('class', cls); svg.append(t); return t; };
       systems.forEach((bars, si) => {
         const y = si * H, t0 = st[bars[0]], beats = st[bars.at(-1) + 1] - t0;
+        let r = 0, l = 0; // oberste Linie beider Systeme
         const tail = free / beats < perBeat - .01 ? 4 : lead, fit = (free - lead + tail) / beats; // dichter Takt auf schmalem Bildschirm: Schlussstrich weiter nach rechts
         const k = si && si === systems.length - 1 ? Math.min(fit, lines.at(-1).k) : fit, xAt = t => x0 + (t - t0) * k; // letztes, kurzes System nicht dehnen
         bars.forEach((i, bi) => {
@@ -1698,7 +1699,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
           if ((!bi && !si) || newSig(i)) { top.addTimeSignature(sigOf(i)); low.addTimeSignature(sigOf(i)); }
           if (i === piece.bars.length - 1) { top.setEndBarType(3); low.setEndBarType(3); }
           const sx = Math.max(top.getNoteStartX(), low.getNoteStartX()); top.setNoteStartX(sx); low.setNoteStartX(sx);
-          top.setContext(ctx).draw(); low.setContext(ctx).draw();
+          r = top.getYForLine(0); l = low.getYForLine(0); top.setContext(ctx).draw(); low.setContext(ctx).draw();
           if (!bi) for (const t of ['brace', 'singleLeft']) new StaveConnector(top, low).setType(t).setContext(ctx).draw();
           new StaveConnector(top, low).setType(i === piece.bars.length - 1 ? 'boldDoubleRight' : 'singleRight').setContext(ctx).draw();
           const { parts, tups, beams } = built.get(i);
@@ -1721,7 +1722,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
           (bar.chords || []).forEach(([b, s]) => text(s, xAt(st[i] + b) - 6, y + 18, 'chord'));
           text(i + 1, x + 2, y + 18, 'barno').setAttribute('opacity', bar.chords?.length && bi ? 0 : 1);
         });
-        lines.push({ t0, t1: st[bars.at(-1) + 1], y, h: H, k });
+        lines.push({ t0, t1: st[bars.at(-1) + 1], y, h: H, k, r, l });
       });
       // Haltebögen; über einen Zeilenwechsel in zwei Teilen
       for (const { h, a, b } of ties) for (const x of a.si === b.si ? [{ firstNote: a.n, lastNote: b.n, firstIndexes: [a.k], lastIndexes: [b.k] }] : [{ firstNote: a.n, firstIndexes: [a.k], lastIndexes: [a.k] }, { lastNote: b.n, firstIndexes: [b.k], lastIndexes: [b.k] }]) {
@@ -1731,7 +1732,20 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
         el: n => els.get((n.vo || n.hand) + n.bar + ':' + n.idx),
         // Notenkopf an einer Stelle des Notenbilds, für das Antippen
         head: (x, y) => { let best = null, d = 22; for (const h of heads) { const q = Math.hypot((h.x - x) * .8, h.y - y); if (q < d) { d = q; best = h; } } return best; },
-        ring: h => { svg.querySelector('.ring')?.remove(); if (!h) return; const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); c.setAttribute('class', 'ring'); c.setAttribute('cx', h.x); c.setAttribute('cy', h.y); c.setAttribute('r', 11); svg.append(c); },
+        heads,
+        // Stelle im Notenbild als Zeit, Hand und Stufe (c0 = 0), für neue Töne
+        at: (x, y) => { const s = lines.find(l => y >= l.y && y < l.y + l.h), h = s && y > (s.r + 40 + s.l) / 2 ? 'l' : 'r'; return s && x > x0 - 20 ? { t: Math.max(s.t0, Math.min(s.t1 - .01, s.t0 + (x - x0) / s.k)), hand: h, step: (h === 'r' ? 38 : 26) - Math.round((y - s[h]) / 5) } : null; },
+        // Markierter Ton; am Ring lässt er sich senkrecht ziehen, eine Stufe sind 5 Punkte
+        ring: (h, { drag, drop } = {}) => {
+          svg.querySelectorAll('.ring,.grip').forEach(e => e.remove()); if (!h) return;
+          const [c, g] = [['ring', 11], ['grip', 22]].map(([cls, r]) => { const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); c.setAttribute('class', cls); c.setAttribute('cx', h.x); c.setAttribute('cy', h.y); c.setAttribute('r', r); svg.append(c); return c; });
+          if (!drop) { g.remove(); return; }
+          g.onpointerdown = e => {
+            e.preventDefault(); g.setPointerCapture(e.pointerId); let n = 0;
+            g.onpointermove = m => { const s = Math.round((e.clientY - m.clientY) / 5); if (s !== n) { n = s; c.setAttribute('cy', h.y - 5 * n); drag?.(n); } };
+            g.onpointerup = () => { g.onpointermove = g.onpointerup = g.onpointercancel = null; drop(n); }; g.onpointercancel = () => { g.onpointermove = g.onpointerup = g.onpointercancel = null; c.setAttribute('cy', h.y); drag?.(0); };
+          };
+        },
         clear: () => els.forEach(e => e.classList.remove('now', 'ok', 'bad')),
         pos: t => {
           const s = lines.find(l => t >= l.t0 && t < l.t1) || (t < lines[0].t0 ? lines[0] : lines.at(-1));
@@ -1772,6 +1786,68 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
   }
 })();
 
+// Noten von Hand berichtigen: Tonhöhe, Notenwert, Einsatz, neue Töne. Keine Browser-Abhängigkeiten.
+// Gerechnet wird in den Spuren eines eingelesenen Stücks: Ton = [midi, on, dur, name, Stimme, Finger], Viertel = 480.
+// Jede Funktion ändert die übergebene Spur und gibt den betroffenen Ton zurück, oder null, wenn im Takt kein Platz ist.
+(() => {
+  const Q = 480, EPS = 20, MIN = Q / 4, LET = [0, 2, 4, 5, 7, 9, 11], SHARP = [3, 0, 4, 1, 5, 2, 6]; // f c g d a e h
+  const VALUES = [[4, 'Ganze'], [3, 'Punktierte Halbe'], [2, 'Halbe'], [1.5, 'Punktierte Viertel'], [1, 'Viertel'], [.75, 'Punktierte Achtel'], [.5, 'Achtel'], [.25, 'Sechzehntel']];
+  const barAt = (d, t) => { let a = 0; for (const [len, , c = 1] of d.bars) for (let i = 0; i < c; i++) { if (t < a + len - EPS) return [a, a + len]; a += len; } return [a, a]; };
+  const keep = m => m >= 21 && m <= 108;
+  // Tonleiterschritte innerhalb der Tonart
+  const step = (m, n, key) => { const scale = LET.map(x => (x + key * 7 + 84) % 12), dir = Math.sign(n); for (let i = Math.abs(n); i; i--) { let x = m + dir; while (!scale.includes((x + 120) % 12)) x += dir; if (!keep(x)) break; m = x; } return m; };
+  // Stufe im Liniensystem (c0 = 0, d0 = 1 …) mit den Vorzeichen der Tonart
+  const natural = (s, key) => { const l = (s % 7 + 7) % 7, acc = key > 0 && SHARP.slice(0, key).includes(l) ? 1 : key < 0 && SHARP.slice(key).includes(l) ? -1 : 0; return 12 * (Math.floor(s / 7) + 1) + LET[l] + acc; };
+  // Deutscher Tonname, in der Tonart geschrieben wie im Notenbild
+  const name = (m, key) => { let p = key - 3; while ((p * 7 % 12 + 12) % 12 !== m % 12) p++; const a = Math.floor((p + 1) / 7), l = 'FCGDAEH'[p + 1 - 7 * a]; return a === -1 && l === 'H' ? 'B' : l + (a < 0 ? '♭' : '♯').repeat(Math.abs(a)); };
+  const sort = l => l.sort((a, b) => a[1] - b[1]);
+  const pitch = (l, n, m) => { if (!keep(m)) return null; n[0] = m; n[3] = 0; return n; };
+  const voice = n => n[4] ?? 1, end = g => Math.max(...g.map(n => n[1] + n[2]));
+  // Der Akkord, zu dem ein Ton gehört, und was im selben Takt in derselben Stimme danach kommt
+  const around = (d, l, n) => {
+    const [, stop] = barAt(d, n[1]), mine = l.filter(x => voice(x) === voice(n)), own = mine.filter(x => Math.abs(x[1] - n[1]) < EPS && Math.abs(x[2] - n[2]) < EPS), rest = [];
+    for (const x of sort(mine.filter(x => x[1] >= n[1] + EPS && x[1] < stop - EPS))) { const g = rest.at(-1); if (g && x[1] - g[0][1] < EPS) g.push(x); else rest.push([x]); }
+    const all = [own, ...rest], many = all.some((g, i) => i && end(all[i - 1]) > g[0][1] + EPS); // mehrstimmig: nichts verschieben
+    return { own, rest, many, stop: Math.max(stop, ...rest.map(end), end(own)) };
+  };
+  // Folgende Töne nach hinten schieben. Pausen fangen es auf; ist der Takt voll, wird der nächste Ton kürzer.
+  const push = (rest, from, stop) => {
+    const plan = cut => { let t = from; return rest.map((g, i) => { const on = Math.max(g[0][1], t), len = end(g) - g[0][1] - (i ? 0 : cut); t = on + len; return { g, on, t, cut: i ? 0 : cut }; }); };
+    let p = plan(0); const over = (p.at(-1)?.t ?? from) - stop;
+    if (over > EPS) { if (!rest.length || Math.min(...rest[0].map(n => n[2])) - over < MIN - 1) return false; p = plan(over); if (p.at(-1).t - stop > EPS) return false; }
+    for (const { g, on, cut } of p) { const by = on - g[0][1]; for (const n of g) { n[1] += by; n[2] -= cut; } } return true;
+  };
+  const value = (d, l, n, beats) => {
+    const { own, rest, many, stop } = around(d, l, n), len = beats * Q, was = n[1] + n[2], now = n[1] + len; if (now > stop + EPS) return null;
+    if (!many) { if (now > was) { if (!push(rest, now, stop)) return null; } else { let t = was; for (const g of rest) { if (g[0][1] - t > EPS) break; t = end(g); for (const x of g) x[1] += now - was; } } }
+    for (const x of own) x[2] = len; sort(l); return n;
+  };
+  const move = (d, l, n, beats) => {
+    const { own, rest, many, stop } = around(d, l, n), by = beats * Q, [start] = barAt(d, n[1]), on = n[1] + by; if (on < start - EPS) return null;
+    if (by < 0) { if (!many && l.some(x => voice(x) === voice(n) && !own.includes(x) && x[1] < n[1] - EPS && x[1] + x[2] > on + EPS)) return null; }
+    else if (many ? on + n[2] > stop + EPS : !push(rest, on + n[2], stop)) return null;
+    for (const x of own) x[1] += by; sort(l); return n;
+  };
+  // Neuer Ton ab einem Zeitpunkt: füllt eine Pause bis höchstens eine Viertel, teilt einen klingenden Ton oder kommt zum Akkord dazu
+  const insert = (d, l, m, t) => {
+    const [a, b] = barAt(d, t); if (!keep(m) || b <= a) return null;
+    const mates = l.filter(x => Math.abs(x[1] - t) < EPS); if (mates.some(x => x[0] === m)) return null;
+    const last = sort(l.filter(x => x[1] < t - EPS)).at(-1), held = l.filter(x => x[1] < t - EPS && x[1] + x[2] > t + EPS); let on = t, len, v = last ?? l[0];
+    if (mates.length) [v, on, len] = [mates[0], mates[0][1], mates[0][2]];
+    else {
+      const next = Math.min(b, ...l.filter(x => x[1] > t + EPS).map(x => x[1])); len = Math.min(Q, next - t);
+      if (held.length) { v = held[0]; len = Math.min(next, Math.max(...held.map(x => x[1] + x[2]))) - t; for (const x of held) x[2] = t - x[1]; }
+    }
+    if (len < EPS) return null; const n = [m, on, len, 0, v ? voice(v) : 1]; l.push(n); sort(l); return n;
+  };
+  // Zeitpunkt eines Tippens: bestehende Einsätze und ganze Schläge ziehen stärker an als halbe
+  const snap = (d, l, t) => {
+    const [a, b] = barAt(d, Math.max(0, t)), near = (c, tol) => c.filter(x => x >= a - EPS && x < b - EPS && Math.abs(x - t) <= tol).sort((x, y) => Math.abs(x - t) - Math.abs(y - t))[0], half = a + Math.round((t - a) / (Q / 2)) * Q / 2;
+    return near(l.map(n => n[1]), Q * .3) ?? near([a + Math.round((t - a) / Q) * Q], Q * .3) ?? Math.max(a, Math.min(b - Q / 2, half));
+  };
+  KL.edit = { VALUES, name, step, natural, pitch, value, move, insert, snap };
+})();
+
 // Fotos der Noten: liegen in IndexedDB statt im localStorage, weil sie dafür zu gross sind. Beide Versionen haben eine eigene Ablage, weil sie sich die Adresse teilen.
 // Ein Eintrag pro Stück: Schlüssel „Profil/Stück“, Wert ist die Liste der Seiten als JPEG.
 (() => {
@@ -1794,7 +1870,22 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
   const origin = b => from.get(b) || { file: b, turn: 0, crop: [0, 0, 1, 1] };
   // Neues Foto: von selbst aufrecht stellen
   const add = async file => { const b = await shrink(file); let t = 0; try { t = (await KL.circles.upright(b)).turn; } catch { /* dann bleibt es, wie es ist */ } return t ? shrink(file, t) : b; };
-  KL.shots = { get, put, del, drop, shrink, add, origin };
+  // Farbige Handnotizen ausblenden, nur fürs Lesen: Was deutlich farbiger ist als das Papier rundum und nicht fast schwarz, bekommt dessen Farbe.
+  const plain = async blob => {
+    const b = await createImageBitmap(blob), W = b.width, H = b.height, w = Math.max(1, W >> 3), h = Math.max(1, H >> 3), cv = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; return [c, g]; };
+    const [c, g] = cv(W, H), [s, q] = cv(w, h), [p, o] = cv(W, H); g.drawImage(b, 0, 0); q.drawImage(b, 0, 0, w, h); b.close();
+    const im = q.getImageData(0, 0, w, h), sweep = (a, n, m, dx, dy, r, max) => { const out = new Float32Array(a.length); for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) { let v = 0, c = 0; for (let t = -r; t <= r; t++) { const e = i + t; if (e < 0 || e >= n) continue; const x = a[(j * dy + e * dx) * 3 + k]; if (max) v = Math.max(v, x); else { v += x; c++; } } out[(j * dy + i * dx) * 3 + k] = max ? v : v / c; } return out; };
+    let a = new Float32Array(w * h * 3); for (let i = 0; i < w * h; i++) for (let k = 0; k < 3; k++) a[i * 3 + k] = im.data[i * 4 + k];
+    for (const [r, max] of [[4, true], [6, false], [6, false]]) a = sweep(sweep(a, w, h, 1, w, r, max), h, w, w, 1, r, max); // Papier: hellster Wert der Umgebung, geglättet
+    for (let i = 0; i < w * h; i++) { for (let k = 0; k < 3; k++) im.data[i * 4 + k] = a[i * 3 + k]; im.data[i * 4 + 3] = 255; } q.putImageData(im, 0, 0); o.drawImage(s, 0, 0, W, H);
+    const D = g.getImageData(0, 0, W, H), d = D.data, P = o.getImageData(0, 0, W, H).data, hi = new Float32Array(W * H), sat = new Float32Array(W * H), mask = new Uint8Array(W * H);
+    for (let i = 0; i < W * H; i++) { let x = 0, n = 9; for (let k = 0; k < 3; k++) { const v = Math.min(1.1, d[i * 4 + k] / Math.max(20, P[i * 4 + k])); if (v > x) x = v; if (v < n) n = v; } hi[i] = x; sat[i] = x - n; }
+    // Rund um einen Strich auch dessen blassen Rand mitnehmen, sonst bleibt ein Umriss stehen, den der Leser für einen Taktstrich hält
+    for (let y = 4; y < H - 4; y++) for (let x = 4; x < W - 4; x++) if (sat[y * W + x] > .16) for (let b = -4; b <= 4; b++) for (let a = -4; a <= 4; a++) { const j = (y + b) * W + x + a; if (hi[j] > .42 && (sat[j] > .06 || Math.abs(a) < 2 && Math.abs(b) < 2)) mask[j] = 1; }
+    for (let i = 0; i < W * H; i++) if (mask[i]) for (let k = 0; k < 3; k++) d[i * 4 + k] = P[i * 4 + k];
+    g.putImageData(D, 0, 0); return new Promise((ok, no) => c.toBlob(x => x ? ok(x) : no(new Error('Bild')), 'image/jpeg', .92));
+  };
+  KL.shots = { get, put, del, drop, shrink, add, origin, plain };
 })();
 
 // Noten aus Fotos lesen, nur in der Webversion. Die Arbeit macht ein eigenständiges Programm in docs/unterricht/notenleser/
@@ -2375,7 +2466,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
     if ($('#k-tint')) $('#k-tint').onchange = e => { k.tint = +e.target.value; go(); };
   };
   const importer = src => {
-    const fix = !src.kreise && (U || !!src.shots || !!src.pdf), d = { ...src, roles: [...src.roles], ...(src.kreise && { kreise: structuredClone(src.kreise) }) }, n = KL.imports.barCount(d), num = v => Math.round(+v);
+    const fix = !src.kreise, d = { ...src, roles: [...src.roles], ...(src.kreise && { kreise: structuredClone(src.kreise) }) }, n = KL.imports.barCount(d), num = v => Math.round(+v);
     d.fold ??= !/roland|fp-?\d/i.test(deviceKey());
     const roles = [['r', 'Rechte Hand'], ['l', 'Linke Hand'], ['s', 'Auf beide Hände aufteilen'], ['b', 'App spielt mit'], ['', 'Weglassen']];
     const bars = v => Array.from({ length: n }, (_, i) => `<option value="${i}" ${i === v ? 'selected' : ''}>${i + 1}</option>`).join('');
@@ -2385,22 +2476,48 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
       <h2>Wer spielt was?</h2><div class="list">${d.tracks.map((t, i) => `<label class="item track"><span><strong>${esc(t.name)}</strong> <span class="soft" data-count>${t.n.length} ${t.n.length === 1 ? 'Ton' : 'Töne'}</span></span><select data-role="${i}">${roles.map(([k, x]) => `<option value="${k}" ${k === d.roles[i] ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`).join('')}</div>
       <label class="check" id="i-foldrow"><input type="checkbox" id="i-fold" ${d.fold ? 'checked' : ''}><span id="i-foldt"></span></label>
       <p class="err" id="i-err" role="alert"></p><div class="row"><button class="main" id="i-go">${U ? 'Speichern' : 'Speichern und üben'}</button><button id="i-no">Abbrechen</button><button id="i-mid">Als MIDI-Datei speichern</button></div>
-      <h2 style="margin-top:30px">Vorschau</h2>${d.pdf ? `<p class="soft" id="i-pdf">Aus dem PDF gelesen. Vergleiche die Vorschau mit deinen Noten.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>${n > d.doubt.length ? ', dort ging der Rhythmus nicht auf' : ''}.` : ''}</p>` : ''}${d.kreise ? '<div id="i-kreise"></div>' : d.shots ? `<p class="soft" id="i-shot">Aus dem Foto gelesen. Vergleiche die Vorschau mit deinen Noten, beim Lesen können Fehler passieren.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).map(Number).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>, dort geht der Rhythmus nicht auf.` : ''}</p><div class="shots" id="i-shots"></div>` : ''}<p class="soft" id="i-info"></p>${fix ? '<p class="soft">Stimmt ein Ton nicht, tippe ihn hier an.</p>' : ''}<div id="i-score"></div>${fix ? '<div class="row" id="i-fix"></div>' : ''}</div>`;
-    let piece = null, view = null, sel = null; const undo = [];
+      <h2 style="margin-top:30px">Vorschau</h2>${d.pdf ? `<p class="soft" id="i-pdf">Aus dem PDF gelesen. Vergleiche die Vorschau mit deinen Noten.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>${n > d.doubt.length ? ', dort ging der Rhythmus nicht auf' : ''}.` : ''}</p>` : ''}${d.kreise ? '<div id="i-kreise"></div>' : d.shots ? `<p class="soft" id="i-shot">Aus dem Foto gelesen. Vergleiche die Vorschau mit deinen Noten, beim Lesen können Fehler passieren.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).map(Number).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>, dort geht der Rhythmus nicht auf.` : ''}</p><div class="shots" id="i-shots"></div>` : ''}<p class="soft" id="i-info"></p>${fix ? '<p class="soft">Stimmt etwas nicht? Tippe einen Ton an, um ihn zu ändern, oder zieh ihn danach höher oder tiefer. Fehlt einer, wähle „Ton einfügen“.</p>' : ''}<div id="i-score"></div>${fix ? '<div id="i-fix"></div>' : ''}</div>`;
+    let piece = null, view = null, sel = null, adding = false, note = '', flat = null, dragged = false; const undo = [], E = KL.edit;
     // Einzelne Töne berichtigen: Kopf im Notenbild → Ton in der Spur, aus der er stammt
+    const origin = () => { let from = 0, left = d.from; for (const [len, , c = 1] of d.bars) { const n = Math.min(left, c); from += n * len; left -= n; } return from; };
     const source = h => {
-      const m = KL.midi(piece.bars[h.bar][h.vo][h.idx].n[h.k]), t = KL.starts(piece)[h.bar] + piece.bars[h.bar][h.vo].slice(0, h.idx).reduce((a, e) => a + e.d, 0), f = flatten(piece).find(n => n.midi === m && n.hand === h.vo[0] && n.t <= t + .01 && n.t + n.d > t + .01); if (!f) return null;
-      let from = 0, left = d.from; for (const [len, , c = 1] of d.bars) { const n = Math.min(left, c); from += n * len; left -= n; }
-      let best = null; d.tracks.forEach((tr, ti) => { if ('rls'.includes(d.roles[ti] || '-') && (d.roles[ti] === 's' || d.roles[ti] === f.hand)) tr.n.forEach((n, ni) => { const e = Math.abs(n[1] - from - f.t * 480); if ((d.fold ? (n[0] - m) % 12 === 0 : n[0] === m) && e < 60 && (!best || e < best.e)) best = { ti, ni, e }; }); }); return best;
+      if (flat?.piece !== piece) flat = { piece, notes: flatten(piece), starts: KL.starts(piece) };
+      const m = KL.midi(piece.bars[h.bar][h.vo][h.idx].n[h.k]), t = flat.starts[h.bar] + piece.bars[h.bar][h.vo].slice(0, h.idx).reduce((a, e) => a + e.d, 0), f = flat.notes.find(n => n.midi === m && n.hand === h.vo[0] && n.t <= t + .01 && n.t + n.d > t + .01); if (!f) return null;
+      const from = origin(); let best = null; d.tracks.forEach((tr, ti) => { if ('rls'.includes(d.roles[ti] || '-') && (d.roles[ti] === 's' || d.roles[ti] === f.hand)) tr.n.forEach((n, ni) => { const e = Math.abs(n[1] - from - f.t * 480); if ((d.fold ? (n[0] - m) % 12 === 0 : n[0] === m) && e < 60 && (!best || e < best.e)) best = { ti, ni, e }; }); }); return best;
     };
-    const change = f => { undo.push(d.tracks); d.tracks = structuredClone(d.tracks); f(d.tracks[sel.at.ti].n, sel.at.ni); d.tracks[sel.at.ti].n.sort((a, b) => a[1] - b[1]); sel = null; show(); };
-    const step = dir => change((l, i) => { const scale = [0, 2, 4, 5, 7, 9, 11].map(x => (x + d.key * 7 + 84) % 12), n = l[i]; let m = n[0] + dir; while (!scale.includes(m % 12)) m += dir; if (m >= 21 && m <= 108) l[i] = [m, n[1], n[2], 0, ...n.slice(4)]; });
+    // f ändert eine Kopie der Spur und gibt den Ton zurück, der markiert bleibt; null heisst: kein Platz
+    const change = (ti, f, no = 'Dafür ist in diesem Takt kein Platz. Kürze oder lösche zuerst einen anderen Ton.') => {
+      const next = structuredClone(d.tracks), l = next[ti].n, n = f(l); if (n === null) { note = no; return bar(); }
+      undo.push(d.tracks); d.tracks = next; note = ''; sel = n ? { at: { ti, ni: l.indexOf(n) } } : null; show();
+    };
+    const edit = (f, no) => change(sel.at.ti, l => f(l, l[sel.at.ni]), no), high = (n, m) => edit((l, x) => E.pitch(l, x, m), 'Weiter reicht die Tastatur nicht.');
+    const label = m => `${E.name(m, d.key)}, Oktave ${Math.floor(m / 12) - 1}`;
     const bar = () => {
-      const box = $('#i-fix'); if (!box) return; view?.ring(sel?.h); const B = (t, go) => { const b = document.createElement('button'); b.textContent = t; b.onclick = go; return b; };
+      const box = $('#i-fix'); if (!box) return; const n = sel && d.tracks[sel.at.ti].n[sel.at.ni], B = (t, go, tip) => { const b = document.createElement('button'); b.textContent = t; if (tip) { b.title = tip; b.setAttribute('aria-label', tip); } b.onclick = go; return b; }, row = (...x) => { const r = document.createElement('div'); r.className = 'row'; r.append(...x); return r; }, out = [];
+      view?.ring(sel?.h, n ? { drag: k => { dragged = true; const s = $('#i-tone'); if (s) s.textContent = label(E.step(n[0], k, d.key)); }, drop: k => { setTimeout(() => { dragged = false; }); if (k) high(n, E.step(n[0], k, d.key)); } } : {});
       $$('[data-count]').forEach((x, i) => { const c = d.tracks[i].n.length; x.textContent = `${c} ${c === 1 ? 'Ton' : 'Töne'}`; });
-      box.replaceChildren(...(sel ? [B('Höher', () => step(1)), B('Tiefer', () => step(-1)), B('Löschen', () => change((l, i) => l.splice(i, 1)))] : []), ...(undo.length ? [B('Rückgängig', () => { d.tracks = undo.pop(); sel = null; show(); })] : []));
+      if (n) {
+        const tone = document.createElement('strong'), v = document.createElement('select'), now = E.VALUES.find(([b]) => Math.abs(b * 480 - n[2]) < 15); tone.id = 'i-tone'; tone.textContent = label(n[0]); v.id = 'i-value'; v.setAttribute('aria-label', 'Notenwert');
+        v.innerHTML = (now ? '' : '<option value="" selected disabled>Anderer Wert</option>') + E.VALUES.map(([b, t]) => `<option value="${b}" ${now?.[0] === b ? 'selected' : ''}>${t}</option>`).join(''); v.onchange = () => edit((l, x) => E.value(d, l, x, +v.value));
+        out.push(row(tone, v), row(B('Höher', () => high(n, E.step(n[0], 1, d.key))), B('Tiefer', () => high(n, E.step(n[0], -1, d.key))), B('♯', () => high(n, n[0] + 1), 'Halbton höher'), B('♭', () => high(n, n[0] - 1), 'Halbton tiefer'), B('Früher', () => edit((l, x) => E.move(d, l, x, -.5), 'Davor ist kein Platz. Kürze oder lösche zuerst den Ton davor.')), B('Später', () => edit((l, x) => E.move(d, l, x, .5))), B('Löschen', () => change(sel.at.ti, l => { l.splice(sel.at.ni, 1); }))));
+      }
+      const add = B(adding ? 'Einfügen abbrechen' : 'Ton einfügen', () => { adding = !adding; sel = null; note = adding ? 'Tippe im Notenbild auf die Stelle, wo der Ton hingehört.' : ''; bar(); }); add.id = 'i-add';
+      if (note) { const p = document.createElement('p'); p.id = 'i-note'; p.setAttribute('role', 'status'); p.textContent = note; out.push(p); }
+      const last = [...(piece ? [add] : []), ...(undo.length ? [B('Rückgängig', () => { d.tracks = undo.pop(); sel = null; note = ''; show(); })] : [])]; if (n) out[1].append(...last); else out.push(row(...last)); box.replaceChildren(...out);
+      // Der markierte Ton soll nicht unter der Leiste oder der Kopfzeile liegen
+      const r = $('#i-score .ring')?.getBoundingClientRect(), b = box.getBoundingClientRect(), t = main.getBoundingClientRect().top; if (r && r.bottom > b.top - 16) main.scrollTop += r.bottom - b.top + 16; else if (r && r.top < t + 30) main.scrollTop -= t + 30 - r.top;
     };
-    const tap = box => { box.onclick = e => { const q = $('svg', box)?.getBoundingClientRect(); if (!q || !piece) return; const h = view.head(e.clientX - q.left, e.clientY - q.top), at = h && source(h); sel = at ? { h, at } : null; bar(); }; bar(); };
+    const put = (x, y) => {
+      const p = view.at(x, y); if (!p) return; const want = d.tracks.map((t, i) => i).filter(i => d.roles[i] === p.hand || d.roles[i] === 's').sort((a, b) => (d.roles[b] === p.hand) - (d.roles[a] === p.hand) || d.tracks[b].n.length - d.tracks[a].n.length)[0];
+      if (want === undefined) { note = `Für die ${p.hand === 'r' ? 'rechte' : 'linke'} Hand gibt es in diesem Stück keine Stimme. Tippe ins andere System.`; return bar(); }
+      adding = false; change(want, l => E.insert(d, l, E.natural(p.step, d.key), E.snap(d, l, origin() + p.t * 480)), 'Hier lässt sich kein Ton einfügen.');
+    };
+    const tap = box => {
+      box.onclick = e => { if (dragged) { dragged = false; return; } const q = $('svg', box)?.getBoundingClientRect(); if (!q || !piece) return; const x = e.clientX - q.left, y = e.clientY - q.top; if (adding) return put(x, y); const h = view.head(x, y), at = h && source(h); note = ''; sel = at ? { h, at } : null; bar(); };
+      // Nach einer Änderung bleibt der Ton markiert
+      if (sel) { const { ti, ni } = sel.at, pc = d.tracks[ti].n[ni][0] % 12, h = view.heads.find(h => { if (KL.midi(piece.bars[h.bar][h.vo][h.idx].n[h.k]) % 12 !== pc) return false; const s = source(h); return s?.ti === ti && s.ni === ni; }); sel = h ? { h, at: sel.at } : null; }
+      dragged = false; bar();
+    };
     const show = async () => {
       const out = KL.imports.outside(d); $('#i-foldrow').hidden = !out; $('#i-foldt').textContent = `${out} ${out === 1 ? 'Ton liegt' : 'Töne liegen'} ausserhalb von 49 Tasten. Um Oktaven in den Bereich verschieben.`;
       const none = !d.roles.some((r, i) => 'rls'.includes(r || '-') && d.tracks[i].n.length); piece = none ? null : KL.imported({ ...d });
@@ -2501,6 +2618,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
     d.newId ??= 'own-' + Date.now(); let job = null;
     main.innerHTML = `<div class="wrap"><h1>${d.id ? 'Stück bearbeiten' : 'Fotografierte Noten'}</h1><div class="form"><label>Titel<input id="u-title" value="${esc(d.title)}" maxlength="80" placeholder="Name des Stücks"></label><label>Art der Noten<select id="u-kind"><option value="">Automatisch erkennen</option><option value="k">Kreise auf Linien</option><option value="n">Normale Noten</option></select></label></div>
       <div class="shots edit" id="u-shots"></div><div class="row" id="u-act"><label class="btn pick">Weitere Seite<input type="file" accept="image/*" ${touch ? 'capture="environment"' : 'multiple'}></label></div>
+      <label class="check"><input type="checkbox" id="u-ink" checked><span>Farbige Handnotizen vor dem Lesen ausblenden</span></label>
       <p class="soft" id="u-wait" role="status">${esc(d.note || '')}</p><p class="err" id="i-err" role="alert"></p>
       <div class="row"><button class="main" id="u-read">Noten auslesen</button>${U ? '<button id="u-save">Nur als Foto speichern</button>' : ''}<button id="u-no">Abbrechen</button></div>
       <p class="soft" style="margin-top:14px;max-width:68ch">${U ? 'Ausgelesene Noten kann die App beim Üben prüfen. Als Foto gespeichert zeigt sie die Seite nur an.' : 'Vergleiche das Ergebnis danach mit deinen Noten. Falsche Töne kannst du antippen und berichtigen.'}<span id="u-size"></span></p></div>`;
@@ -2526,7 +2644,7 @@ KL.GLYPHS = 'G:2.68:7.02:AHAAyAGEARgBcAPAHoB4wOP+xkdGIxA0ABAEEB8QDgA= G-:2.68:7.
         const seen = kind === 'n' ? null : await KL.circles.read(d.shots, say); if (job !== me) return;
         if (seen && (kind === 'k' || seen.every(p => p.circles))) { const i = seen.findIndex(p => !p.rows.length); if (i >= 0) user(`Auf ${seen.length > 1 ? `Seite ${i + 1}` : 'dem Foto'} habe ich keine Kreise auf Notenlinien erkannt. Fotografiere näher, gerade von oben und bei gutem Licht.`); r = KL.circles.piece(KL.circles.sheet(seen)); }
         else if (!KL.photo.ready) user('Kreisnoten habe ich nicht erkannt. Normale Noten liest nur die Webversion.');
-        r ??= await KL.photo.read(d.shots, say, me.signal); if (job !== me || !$('#u-read')) return;
+        if (!r) { const pages = []; for (const b of d.shots) pages.push($('#u-ink')?.checked ? await KL.shots.plain(b) : b); if (job !== me) return; r = await KL.photo.read(pages, say, me.signal); } if (job !== me || !$('#u-read')) return;
         importer({ ...r, title: title() || 'Mein Stück', shots: d.shots, photos: d.shots.length, newId: d.newId, ...(d.id && { id: d.id }) });
       } catch (e) { if (job === me && $('#u-read')) { err((e.user ? e.message : 'Die Noten liessen sich nicht auslesen.') + (U ? ' Du kannst die Seite trotzdem als Foto speichern.' : '')); $('#u-wait').textContent = ''; b.disabled = false; } }
       if (job === me) { job = null; if (!P) awake(false); }

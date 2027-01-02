@@ -243,7 +243,7 @@
     if ($('#k-tint')) $('#k-tint').onchange = e => { k.tint = +e.target.value; go(); };
   };
   const importer = src => {
-    const fix = !src.kreise && (U || !!src.shots || !!src.pdf), d = { ...src, roles: [...src.roles], ...(src.kreise && { kreise: structuredClone(src.kreise) }) }, n = KL.imports.barCount(d), num = v => Math.round(+v);
+    const fix = !src.kreise, d = { ...src, roles: [...src.roles], ...(src.kreise && { kreise: structuredClone(src.kreise) }) }, n = KL.imports.barCount(d), num = v => Math.round(+v);
     d.fold ??= !/roland|fp-?\d/i.test(deviceKey());
     const roles = [['r', 'Rechte Hand'], ['l', 'Linke Hand'], ['s', 'Auf beide Hände aufteilen'], ['b', 'App spielt mit'], ['', 'Weglassen']];
     const bars = v => Array.from({ length: n }, (_, i) => `<option value="${i}" ${i === v ? 'selected' : ''}>${i + 1}</option>`).join('');
@@ -253,22 +253,48 @@
       <h2>Wer spielt was?</h2><div class="list">${d.tracks.map((t, i) => `<label class="item track"><span><strong>${esc(t.name)}</strong> <span class="soft" data-count>${t.n.length} ${t.n.length === 1 ? 'Ton' : 'Töne'}</span></span><select data-role="${i}">${roles.map(([k, x]) => `<option value="${k}" ${k === d.roles[i] ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`).join('')}</div>
       <label class="check" id="i-foldrow"><input type="checkbox" id="i-fold" ${d.fold ? 'checked' : ''}><span id="i-foldt"></span></label>
       <p class="err" id="i-err" role="alert"></p><div class="row"><button class="main" id="i-go">${U ? 'Speichern' : 'Speichern und üben'}</button><button id="i-no">Abbrechen</button><button id="i-mid">Als MIDI-Datei speichern</button></div>
-      <h2 style="margin-top:30px">Vorschau</h2>${d.pdf ? `<p class="soft" id="i-pdf">Aus dem PDF gelesen. Vergleiche die Vorschau mit deinen Noten.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>${n > d.doubt.length ? ', dort ging der Rhythmus nicht auf' : ''}.` : ''}</p>` : ''}${d.kreise ? '<div id="i-kreise"></div>' : d.shots ? `<p class="soft" id="i-shot">Aus dem Foto gelesen. Vergleiche die Vorschau mit deinen Noten, beim Lesen können Fehler passieren.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).map(Number).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>, dort geht der Rhythmus nicht auf.` : ''}</p><div class="shots" id="i-shots"></div>` : ''}<p class="soft" id="i-info"></p>${fix ? '<p class="soft">Stimmt ein Ton nicht, tippe ihn hier an.</p>' : ''}<div id="i-score"></div>${fix ? '<div class="row" id="i-fix"></div>' : ''}</div>`;
-    let piece = null, view = null, sel = null; const undo = [];
+      <h2 style="margin-top:30px">Vorschau</h2>${d.pdf ? `<p class="soft" id="i-pdf">Aus dem PDF gelesen. Vergleiche die Vorschau mit deinen Noten.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>${n > d.doubt.length ? ', dort ging der Rhythmus nicht auf' : ''}.` : ''}</p>` : ''}${d.kreise ? '<div id="i-kreise"></div>' : d.shots ? `<p class="soft" id="i-shot">Aus dem Foto gelesen. Vergleiche die Vorschau mit deinen Noten, beim Lesen können Fehler passieren.${d.doubt?.length ? ` <strong>Unsicher ${d.doubt.length === 1 ? 'ist Takt' : 'sind die Takte'} ${d.doubt.slice(0, 20).map(Number).join(', ')}${d.doubt.length > 20 ? ' und weitere' : ''}</strong>, dort geht der Rhythmus nicht auf.` : ''}</p><div class="shots" id="i-shots"></div>` : ''}<p class="soft" id="i-info"></p>${fix ? '<p class="soft">Stimmt etwas nicht? Tippe einen Ton an, um ihn zu ändern, oder zieh ihn danach höher oder tiefer. Fehlt einer, wähle „Ton einfügen“.</p>' : ''}<div id="i-score"></div>${fix ? '<div id="i-fix"></div>' : ''}</div>`;
+    let piece = null, view = null, sel = null, adding = false, note = '', flat = null, dragged = false; const undo = [], E = KL.edit;
     // Einzelne Töne berichtigen: Kopf im Notenbild → Ton in der Spur, aus der er stammt
+    const origin = () => { let from = 0, left = d.from; for (const [len, , c = 1] of d.bars) { const n = Math.min(left, c); from += n * len; left -= n; } return from; };
     const source = h => {
-      const m = KL.midi(piece.bars[h.bar][h.vo][h.idx].n[h.k]), t = KL.starts(piece)[h.bar] + piece.bars[h.bar][h.vo].slice(0, h.idx).reduce((a, e) => a + e.d, 0), f = flatten(piece).find(n => n.midi === m && n.hand === h.vo[0] && n.t <= t + .01 && n.t + n.d > t + .01); if (!f) return null;
-      let from = 0, left = d.from; for (const [len, , c = 1] of d.bars) { const n = Math.min(left, c); from += n * len; left -= n; }
-      let best = null; d.tracks.forEach((tr, ti) => { if ('rls'.includes(d.roles[ti] || '-') && (d.roles[ti] === 's' || d.roles[ti] === f.hand)) tr.n.forEach((n, ni) => { const e = Math.abs(n[1] - from - f.t * 480); if ((d.fold ? (n[0] - m) % 12 === 0 : n[0] === m) && e < 60 && (!best || e < best.e)) best = { ti, ni, e }; }); }); return best;
+      if (flat?.piece !== piece) flat = { piece, notes: flatten(piece), starts: KL.starts(piece) };
+      const m = KL.midi(piece.bars[h.bar][h.vo][h.idx].n[h.k]), t = flat.starts[h.bar] + piece.bars[h.bar][h.vo].slice(0, h.idx).reduce((a, e) => a + e.d, 0), f = flat.notes.find(n => n.midi === m && n.hand === h.vo[0] && n.t <= t + .01 && n.t + n.d > t + .01); if (!f) return null;
+      const from = origin(); let best = null; d.tracks.forEach((tr, ti) => { if ('rls'.includes(d.roles[ti] || '-') && (d.roles[ti] === 's' || d.roles[ti] === f.hand)) tr.n.forEach((n, ni) => { const e = Math.abs(n[1] - from - f.t * 480); if ((d.fold ? (n[0] - m) % 12 === 0 : n[0] === m) && e < 60 && (!best || e < best.e)) best = { ti, ni, e }; }); }); return best;
     };
-    const change = f => { undo.push(d.tracks); d.tracks = structuredClone(d.tracks); f(d.tracks[sel.at.ti].n, sel.at.ni); d.tracks[sel.at.ti].n.sort((a, b) => a[1] - b[1]); sel = null; show(); };
-    const step = dir => change((l, i) => { const scale = [0, 2, 4, 5, 7, 9, 11].map(x => (x + d.key * 7 + 84) % 12), n = l[i]; let m = n[0] + dir; while (!scale.includes(m % 12)) m += dir; if (m >= 21 && m <= 108) l[i] = [m, n[1], n[2], 0, ...n.slice(4)]; });
+    // f ändert eine Kopie der Spur und gibt den Ton zurück, der markiert bleibt; null heisst: kein Platz
+    const change = (ti, f, no = 'Dafür ist in diesem Takt kein Platz. Kürze oder lösche zuerst einen anderen Ton.') => {
+      const next = structuredClone(d.tracks), l = next[ti].n, n = f(l); if (n === null) { note = no; return bar(); }
+      undo.push(d.tracks); d.tracks = next; note = ''; sel = n ? { at: { ti, ni: l.indexOf(n) } } : null; show();
+    };
+    const edit = (f, no) => change(sel.at.ti, l => f(l, l[sel.at.ni]), no), high = (n, m) => edit((l, x) => E.pitch(l, x, m), 'Weiter reicht die Tastatur nicht.');
+    const label = m => `${E.name(m, d.key)}, Oktave ${Math.floor(m / 12) - 1}`;
     const bar = () => {
-      const box = $('#i-fix'); if (!box) return; view?.ring(sel?.h); const B = (t, go) => { const b = document.createElement('button'); b.textContent = t; b.onclick = go; return b; };
+      const box = $('#i-fix'); if (!box) return; const n = sel && d.tracks[sel.at.ti].n[sel.at.ni], B = (t, go, tip) => { const b = document.createElement('button'); b.textContent = t; if (tip) { b.title = tip; b.setAttribute('aria-label', tip); } b.onclick = go; return b; }, row = (...x) => { const r = document.createElement('div'); r.className = 'row'; r.append(...x); return r; }, out = [];
+      view?.ring(sel?.h, n ? { drag: k => { dragged = true; const s = $('#i-tone'); if (s) s.textContent = label(E.step(n[0], k, d.key)); }, drop: k => { setTimeout(() => { dragged = false; }); if (k) high(n, E.step(n[0], k, d.key)); } } : {});
       $$('[data-count]').forEach((x, i) => { const c = d.tracks[i].n.length; x.textContent = `${c} ${c === 1 ? 'Ton' : 'Töne'}`; });
-      box.replaceChildren(...(sel ? [B('Höher', () => step(1)), B('Tiefer', () => step(-1)), B('Löschen', () => change((l, i) => l.splice(i, 1)))] : []), ...(undo.length ? [B('Rückgängig', () => { d.tracks = undo.pop(); sel = null; show(); })] : []));
+      if (n) {
+        const tone = document.createElement('strong'), v = document.createElement('select'), now = E.VALUES.find(([b]) => Math.abs(b * 480 - n[2]) < 15); tone.id = 'i-tone'; tone.textContent = label(n[0]); v.id = 'i-value'; v.setAttribute('aria-label', 'Notenwert');
+        v.innerHTML = (now ? '' : '<option value="" selected disabled>Anderer Wert</option>') + E.VALUES.map(([b, t]) => `<option value="${b}" ${now?.[0] === b ? 'selected' : ''}>${t}</option>`).join(''); v.onchange = () => edit((l, x) => E.value(d, l, x, +v.value));
+        out.push(row(tone, v), row(B('Höher', () => high(n, E.step(n[0], 1, d.key))), B('Tiefer', () => high(n, E.step(n[0], -1, d.key))), B('♯', () => high(n, n[0] + 1), 'Halbton höher'), B('♭', () => high(n, n[0] - 1), 'Halbton tiefer'), B('Früher', () => edit((l, x) => E.move(d, l, x, -.5), 'Davor ist kein Platz. Kürze oder lösche zuerst den Ton davor.')), B('Später', () => edit((l, x) => E.move(d, l, x, .5))), B('Löschen', () => change(sel.at.ti, l => { l.splice(sel.at.ni, 1); }))));
+      }
+      const add = B(adding ? 'Einfügen abbrechen' : 'Ton einfügen', () => { adding = !adding; sel = null; note = adding ? 'Tippe im Notenbild auf die Stelle, wo der Ton hingehört.' : ''; bar(); }); add.id = 'i-add';
+      if (note) { const p = document.createElement('p'); p.id = 'i-note'; p.setAttribute('role', 'status'); p.textContent = note; out.push(p); }
+      const last = [...(piece ? [add] : []), ...(undo.length ? [B('Rückgängig', () => { d.tracks = undo.pop(); sel = null; note = ''; show(); })] : [])]; if (n) out[1].append(...last); else out.push(row(...last)); box.replaceChildren(...out);
+      // Der markierte Ton soll nicht unter der Leiste oder der Kopfzeile liegen
+      const r = $('#i-score .ring')?.getBoundingClientRect(), b = box.getBoundingClientRect(), t = main.getBoundingClientRect().top; if (r && r.bottom > b.top - 16) main.scrollTop += r.bottom - b.top + 16; else if (r && r.top < t + 30) main.scrollTop -= t + 30 - r.top;
     };
-    const tap = box => { box.onclick = e => { const q = $('svg', box)?.getBoundingClientRect(); if (!q || !piece) return; const h = view.head(e.clientX - q.left, e.clientY - q.top), at = h && source(h); sel = at ? { h, at } : null; bar(); }; bar(); };
+    const put = (x, y) => {
+      const p = view.at(x, y); if (!p) return; const want = d.tracks.map((t, i) => i).filter(i => d.roles[i] === p.hand || d.roles[i] === 's').sort((a, b) => (d.roles[b] === p.hand) - (d.roles[a] === p.hand) || d.tracks[b].n.length - d.tracks[a].n.length)[0];
+      if (want === undefined) { note = `Für die ${p.hand === 'r' ? 'rechte' : 'linke'} Hand gibt es in diesem Stück keine Stimme. Tippe ins andere System.`; return bar(); }
+      adding = false; change(want, l => E.insert(d, l, E.natural(p.step, d.key), E.snap(d, l, origin() + p.t * 480)), 'Hier lässt sich kein Ton einfügen.');
+    };
+    const tap = box => {
+      box.onclick = e => { if (dragged) { dragged = false; return; } const q = $('svg', box)?.getBoundingClientRect(); if (!q || !piece) return; const x = e.clientX - q.left, y = e.clientY - q.top; if (adding) return put(x, y); const h = view.head(x, y), at = h && source(h); note = ''; sel = at ? { h, at } : null; bar(); };
+      // Nach einer Änderung bleibt der Ton markiert
+      if (sel) { const { ti, ni } = sel.at, pc = d.tracks[ti].n[ni][0] % 12, h = view.heads.find(h => { if (KL.midi(piece.bars[h.bar][h.vo][h.idx].n[h.k]) % 12 !== pc) return false; const s = source(h); return s?.ti === ti && s.ni === ni; }); sel = h ? { h, at: sel.at } : null; }
+      dragged = false; bar();
+    };
     const show = async () => {
       const out = KL.imports.outside(d); $('#i-foldrow').hidden = !out; $('#i-foldt').textContent = `${out} ${out === 1 ? 'Ton liegt' : 'Töne liegen'} ausserhalb von 49 Tasten. Um Oktaven in den Bereich verschieben.`;
       const none = !d.roles.some((r, i) => 'rls'.includes(r || '-') && d.tracks[i].n.length); piece = none ? null : KL.imported({ ...d });
@@ -369,6 +395,7 @@
     d.newId ??= 'own-' + Date.now(); let job = null;
     main.innerHTML = `<div class="wrap"><h1>${d.id ? 'Stück bearbeiten' : 'Fotografierte Noten'}</h1><div class="form"><label>Titel<input id="u-title" value="${esc(d.title)}" maxlength="80" placeholder="Name des Stücks"></label><label>Art der Noten<select id="u-kind"><option value="">Automatisch erkennen</option><option value="k">Kreise auf Linien</option><option value="n">Normale Noten</option></select></label></div>
       <div class="shots edit" id="u-shots"></div><div class="row" id="u-act"><label class="btn pick">Weitere Seite<input type="file" accept="image/*" ${touch ? 'capture="environment"' : 'multiple'}></label></div>
+      <label class="check"><input type="checkbox" id="u-ink" checked><span>Farbige Handnotizen vor dem Lesen ausblenden</span></label>
       <p class="soft" id="u-wait" role="status">${esc(d.note || '')}</p><p class="err" id="i-err" role="alert"></p>
       <div class="row"><button class="main" id="u-read">Noten auslesen</button>${U ? '<button id="u-save">Nur als Foto speichern</button>' : ''}<button id="u-no">Abbrechen</button></div>
       <p class="soft" style="margin-top:14px;max-width:68ch">${U ? 'Ausgelesene Noten kann die App beim Üben prüfen. Als Foto gespeichert zeigt sie die Seite nur an.' : 'Vergleiche das Ergebnis danach mit deinen Noten. Falsche Töne kannst du antippen und berichtigen.'}<span id="u-size"></span></p></div>`;
@@ -394,7 +421,7 @@
         const seen = kind === 'n' ? null : await KL.circles.read(d.shots, say); if (job !== me) return;
         if (seen && (kind === 'k' || seen.every(p => p.circles))) { const i = seen.findIndex(p => !p.rows.length); if (i >= 0) user(`Auf ${seen.length > 1 ? `Seite ${i + 1}` : 'dem Foto'} habe ich keine Kreise auf Notenlinien erkannt. Fotografiere näher, gerade von oben und bei gutem Licht.`); r = KL.circles.piece(KL.circles.sheet(seen)); }
         else if (!KL.photo.ready) user('Kreisnoten habe ich nicht erkannt. Normale Noten liest nur die Webversion.');
-        r ??= await KL.photo.read(d.shots, say, me.signal); if (job !== me || !$('#u-read')) return;
+        if (!r) { const pages = []; for (const b of d.shots) pages.push($('#u-ink')?.checked ? await KL.shots.plain(b) : b); if (job !== me) return; r = await KL.photo.read(pages, say, me.signal); } if (job !== me || !$('#u-read')) return;
         importer({ ...r, title: title() || 'Mein Stück', shots: d.shots, photos: d.shots.length, newId: d.newId, ...(d.id && { id: d.id }) });
       } catch (e) { if (job === me && $('#u-read')) { err((e.user ? e.message : 'Die Noten liessen sich nicht auslesen.') + (U ? ' Du kannst die Seite trotzdem als Foto speichern.' : '')); $('#u-wait').textContent = ''; b.disabled = false; } }
       if (job === me) { job = null; if (!P) awake(false); }
