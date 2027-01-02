@@ -1,0 +1,60 @@
+// Prüft den Abgleich mit dem echten Dienst und zwei Geräten. PW=<Pfad zu playwright-core> CHROME=<Browser> node test/abgleich.js [Bildordner]
+// Die App kommt wie im Betrieb über https von einer öffentlichen Adresse, das NAS hat eine private IP ohne https: So gelten die echten Regeln des Browsers.
+const { chromium } = require(process.env.PW || 'playwright-core'), path = require('path'), fs = require('fs'), os = require('os'), A = require('assert'), https = require('https'), { spawn, execFileSync } = require('child_process');
+const shots = process.argv[2], ROOT = path.join(__dirname, '../docs'), T = { html: 'text/html', js: 'text/javascript', png: 'image/png', webmanifest: 'application/manifest+json' }, HOST = 'https://philippemettler.github.io/pianapp/', NAS = '192.168.77.1';
+(async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'abgleich-')), daten = path.join(tmp, 'daten');
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=philippemettler.github.io', '-keyout', tmp + '/k', '-out', tmp + '/c'], { stdio: 'ignore' });
+  const web = https.createServer({ key: fs.readFileSync(tmp + '/k'), cert: fs.readFileSync(tmp + '/c') }, (q, r) => { let f = path.join(ROOT, decodeURIComponent(q.url.split('?')[0]).replace(/^\/pianapp/, '')); if (f.endsWith('/')) f += 'index.html'; if (!f.startsWith(ROOT) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.setHeader('content-type', T[f.split('.').pop()] || 'application/octet-stream'); r.end(fs.readFileSync(f)); });
+  await new Promise(r => web.listen(0, '127.0.0.1', r)); const wp = web.address().port, np = 20000 + process.pid % 20000;
+  // Genau das Programm aus der Compose-Datei, nicht die Quelle
+  const yml = fs.readFileSync(path.join(__dirname, '../nas/docker-compose.yml'), 'utf8'), code = yml.split('      - |\n')[1].split('\nvolumes:')[0].replaceAll('$$', '$').replace(/^ {8}/gm, '');
+  let nas; process.on('exit', () => nas?.kill()); const up = () => new Promise(r => { nas = spawn(process.execPath, ['-e', code], { env: { ...process.env, DATEN: daten, PORT: np } }); nas.stderr.pipe(process.stderr); nas.stdout.once('data', r); }), down = () => new Promise(r => { nas.once('exit', r); nas.kill(); }); await up();
+  const b = await chromium.launch({ executablePath: process.env.CHROME, args: [`--host-resolver-rules=MAP philippemettler.github.io:443 127.0.0.1:${wp}, MAP ${NAS}:8787 127.0.0.1:${np}`, `--ip-address-space-overrides=127.0.0.1:${wp}=public,127.0.0.1:${np}=local`, '--no-proxy-server', '--ignore-certificate-errors'] }), errs = [];
+  const dev = async (n, width, height, perm = true, sw = 'block') => { const c = await b.newContext({ viewport: { width, height }, ignoreHTTPSErrors: true, serviceWorkers: sw }); if (perm) await c.grantPermissions(['local-network-access'], { origin: new URL(HOST).origin }); const p = await c.newPage(); p.setDefaultTimeout(8000); p.on('pageerror', e => errs.push(n + e.stack)); return { c, p, n, shot: s => shots && p.screenshot({ path: path.join(shots, `${n}-${s}.png`) }), fit: async w => A.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${n} ${w}: seitliches Scrollen`) }; };
+  const ls = (d, k) => d.p.evaluate(k => JSON.parse(localStorage.getItem(k)), k), reload = (d, f) => Promise.all([d.p.waitForEvent('load'), f()]);
+  const sync = async d => { await d.p.click('#gear'); await d.p.click('#settings [data-nas]'); await d.p.click('#a-go'); await d.p.waitForFunction(() => /^Zuletzt/.test(document.querySelector('#a-msg')?.textContent) && !document.querySelector('#a-go').disabled, null, { timeout: 8000 }).catch(async () => { throw new Error(d.n + ': ' + await d.p.textContent('#abgleich')); }); const neu = d.p.waitForEvent('load', { timeout: 700 }).catch(() => {}); await d.p.click('#a-ok'); await neu; await d.p.evaluate(() => document.querySelector('#settings').close()); };
+  const fotos = (d, key) => d.p.evaluate(key => new Promise(ok => { const r = indexedDB.open('unterricht', 1); r.onsuccess = () => { const q = r.result.transaction('fotos').objectStore('fotos').get(key); q.onsuccess = () => ok((q.result || []).map(x => x.size)); }; }), key);
+  const files = () => fs.readdirSync(daten).flatMap(r => fs.readdirSync(path.join(daten, r)));
+
+  // Gerät A: Kinderapp mit zwei Personen und einem Foto-Stück
+  const a = await dev('laptop', 1366, 768); await a.p.goto(HOST + 'unterricht/'); await a.fit('Namen'); await a.p.fill('#g-a', 'Anna'); await a.p.fill('#g-b', 'Mia'); await reload(a, () => a.p.click('#g-new .main')); await reload(a, () => a.p.click('[data-who] >> nth=0'));
+  const jpg = async t => { const g = await (await b.newContext({ viewport: { width: 700, height: 900 } })).newPage(); await g.setContent(`<body style="font:60px serif;padding:60px">${t}</body>`); return g.screenshot({ type: 'jpeg' }); };
+  const foto = async (d, t) => { await d.p.click('#nav a[href="#eigene"]'); await d.p.setInputFiles('#i-file', { name: 'x.jpg', mimeType: 'image/jpeg', buffer: await jpg(t) }); await d.p.waitForSelector('#u-title'); await d.p.fill('#u-title', t); await d.p.click('#u-save'); await d.p.waitForSelector('.piece'); }; await foto(a, 'Blatt eins');
+  // Verbinden: falsche Adressen, falscher Code, dann neu
+  await a.p.click('#gear'); await a.p.click('#settings [data-nas]'); const msg = d => d.p.textContent('#a-msg'); await a.p.fill('#a-addr', '8.8.8.8'); await a.p.click('#a-go'); A.match(await msg(a), /Heimnetz/);
+  await a.p.fill('#a-addr', NAS); await a.p.fill('#a-in', 'ABCD'); await a.p.click('#a-go'); A.match(await msg(a), /20 Zeichen/); await a.p.fill('#a-in', 'ABCDEFGHJKLMNPQRSTUV'); await a.p.click('#a-go'); await a.p.waitForFunction(() => /nichts/.test(document.querySelector('#a-msg').textContent)); await a.shot('1-verbinden');
+  await a.p.fill('#a-in', ''); await a.p.click('#a-go'); await a.p.waitForSelector('#a-code'); A.match(await msg(a), /Verbunden und abgeglichen/); await a.shot('2-verbunden'); await a.fit('verbunden'); const geheim = (await a.p.textContent('#a-code')).replace(/ /g, ''); A.equal(geheim.length, 20);
+  const link = (await ls(a, 'pianapp.abgleich')); A.equal(link.addr, `http://${NAS}:8787`); A.equal(files().length, 2, 'Verzeichnis und ein Foto');
+  for (const r of fs.readdirSync(daten)) for (const f of fs.readdirSync(path.join(daten, r))) { const x = fs.readFileSync(path.join(daten, r, f)); A.ok(!x.includes('Anna') && !x.includes('JFIF'), 'lesbar abgelegt'); }
+  await a.p.click('#a-ok'); await a.p.evaluate(() => document.querySelector('#settings').close());
+
+  // Gerät B: Link aus dem QR-Code, noch ohne Namen
+  const h = await dev('handy', 412, 800), url = HOST + `unterricht/#nas=${encodeURIComponent(link.addr)}&code=${geheim}`; await h.p.goto(url); await h.p.waitForSelector('#abgleich[open]'); A.ok(!h.p.url().includes(geheim)); A.match(await h.p.textContent('#abgleich'), /192\.168\.77\.1/); await h.shot('3-einladung'); await h.fit('Einladung');
+  await h.p.click('#a-go'); await h.p.waitForSelector('#a-code'); await h.shot('4-verbunden'); await h.fit('verbunden'); await reload(h, () => h.p.click('#a-ok')); A.deepEqual(await h.p.locator('.person h2').allTextContents(), ['Anna', 'Mia']); await h.fit('Wahl'); await h.shot('5-wahl');
+  await reload(h, () => h.p.click('[data-who] >> nth=0')); A.match(await h.p.textContent('main'), /Blatt eins/); const own = (await ls(h, 'unterricht.profile'))[0].id, piece = (await ls(h, 'unterricht.v1.' + own)).own[0].id; A.deepEqual(await fotos(h, `${own}/${piece}`), await fotos(a, `1/${piece}`)); await h.p.click('[data-open]'); await h.p.waitForFunction(() => document.querySelector('main img')?.naturalWidth > 0); await h.p.evaluate(() => { location.hash = 'eigene'; });
+
+  // Von selbst: neues Stück auf B erscheint auf A, ohne dass jemand etwas antippt
+  await foto(h, 'Blatt zwei'); await a.p.click('#nav a[href="#heute"]'); await h.p.waitForFunction(() => { const x = JSON.parse(localStorage['unterricht.abgleich']); return Object.values(x.profs).some(p => Object.keys(p.own).length === 2); }, null, { timeout: 20000 });
+  await reload(a, () => a.p.reload()); await a.p.waitForFunction(() => /Blatt zwei/.test(document.querySelector('main').textContent)); A.equal(await a.p.locator('.players button').count(), 2); await a.shot('6-stuecke');
+  // Löschen auf A räumt auf B und auf dem NAS auf
+  A.equal(files().length, 3); await a.p.click('#nav a[href="#eigene"]'); await a.p.click('[data-del] >> nth=0'); await a.p.click('[data-del] >> nth=0'); await sync(a); await sync(h); A.doesNotMatch(await h.p.textContent('main'), /Blatt eins/); A.match(await h.p.textContent('main'), /Blatt zwei/); A.equal(files().length, 2); A.deepEqual(await fotos(h, `${own}/${piece}`), []);
+
+  // Nicht zu Hause: Die App läuft weiter, danach holt der Abgleich auf
+  await down(); await foto(h, 'Blatt drei'); await h.p.click('#gear'); await h.p.click('#settings [data-nas]'); await h.p.click('#a-go'); await h.p.waitForSelector('#a-msg.err'); A.match(await msg(h), /antwortet nicht/); await h.shot('7-unterwegs'); await h.p.click('#a-ok'); await h.p.evaluate(() => document.querySelector('#settings').close());
+  await up(); await sync(h); await sync(a); A.match(await a.p.textContent('main'), /Blatt drei/);
+  // Foto auf einem Gerät verloren: wird neu geholt, nicht überall gelöscht
+  await h.p.evaluate(() => new Promise(ok => { const r = indexedDB.open('unterricht', 1); r.onsuccess = () => { const t = r.result.transaction('fotos', 'readwrite'); t.objectStore('fotos').clear(); t.oncomplete = ok; }; })); await sync(h); await sync(a); const drei = (await ls(a, 'unterricht.v1')).own.at(-1).id; A.equal((await fotos(h, `${own}/${drei}`)).length, 1); A.equal((await fotos(a, `1/${drei}`)).length, 1);
+
+  // Hauptapp: dieselbe Verbindung, eigene Daten; Person auf A gelöscht verschwindet auf B
+  for (const d of [a, h]) await d.p.goto(HOST); await a.p.click('#who'); await a.p.fill('[data-name="1"]', 'Vater'); await a.p.fill('#p-name', 'Gast'); await a.p.click('#p-new button'); await a.p.click('#p-ok'); await sync(a); await sync(h); await h.p.reload(); await h.p.waitForSelector('.person'); A.deepEqual(await h.p.locator('.person h2').allTextContents(), ['Vater', 'Gast']);
+  await a.p.click('#who'); await a.p.click('[data-rm] >> nth=1'); A.match(await a.p.textContent('[data-rm] >> nth=1'), /allen Geräten/); await a.p.click('[data-rm] >> nth=1'); await a.p.click('#p-ok'); await sync(a); await h.p.waitForTimeout(500); await h.p.reload(); await h.p.waitForFunction(() => !document.querySelector('.person') && document.querySelector('#who').textContent === 'Vater');
+  A.equal((await ls(h, 'unterricht.profile')).length, 2, 'Kinderapp unberührt');
+
+  // Installiert (mit Service Worker und abgeschotteter Seite) und ohne Erlaubnis: verständliche Meldung
+  const s = await dev('installiert', 1366, 768, true, 'allow'); await s.p.goto(HOST); await s.p.waitForFunction(() => window.crossOriginIsolated, null, { timeout: 20000 }); await s.p.goto(HOST + `#nas=${encodeURIComponent(link.addr)}&code=${geheim}`); await s.p.click('#a-go'); await s.p.waitForSelector('#a-code'); A.match(await msg(s), /abgeglichen/);
+  const x = await dev('ohne', 412, 800, false); await x.p.goto(url); await x.p.click('#a-go'); await x.p.waitForFunction(() => /darf nicht|antwortet nicht/.test(document.querySelector('#a-msg').textContent)); console.log('Ohne Erlaubnis:', await msg(x)); A.equal(await ls(x, 'pianapp.abgleich'), null);
+  // Fremde Seiten und fremde Codes bekommen nichts
+  const raw = (p, o) => fetch(`http://127.0.0.1:${np}${p}`, o).then(r => r.status); A.equal(await raw('/v1/' + fs.readdirSync(daten)[0], { headers: { origin: 'https://example.com' } }), 403); A.equal(await raw('/v1/' + '0'.repeat(32) + '/unterricht'), 404); A.equal(await raw('/v1/../etc/passwd'), 404);
+  A.deepEqual(errs, []); await b.close(); await down(); web.close(); fs.rmSync(tmp, { recursive: true }); console.log('Abgleich in Ordnung');
+})().catch(e => { console.error(e); process.exit(1); });

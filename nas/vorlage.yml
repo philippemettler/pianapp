@@ -1,0 +1,21 @@
+# PianApp-Abgleich fürs NAS. Erzeugt aus nas/dienst.js und nas/vorlage.yml mit „node build.js“, nicht von Hand ändern.
+services:
+  pianapp:
+    image: node:24-alpine
+    container_name: pianapp-abgleich
+    restart: unless-stopped
+    init: true
+    user: node
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    ports: ["8787:8787"]
+    volumes: ["pianapp:/home/node"]
+    command:
+      - node
+      - -e
+      - |
+        #DIENST#
+volumes:
+  pianapp:

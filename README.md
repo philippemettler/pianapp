@@ -17,6 +17,7 @@ Eine eingebettete Seite geht nicht, weil dort kein Web MIDI freigegeben ist. And
 - `src/shots.js`, `photo.js` Fotos der Noten in IndexedDB ablegen; Fotos mit dem Notenleser auslesen (siehe unten)
 - `src/profiles.js` Profile: Auswahl beim Start (ab zwei Profilen), anlegen, umbenennen, löschen
 - `node build.js` baut beide Versionen
+- `PW=… CHROME=… node test/abgleich.js [Bildordner]` prüft den Abgleich mit dem echten Dienst und mehreren Geräten (braucht openssl)
 - `node --test test/*.test.js` prüft Inhalte, Logik und Import; die Notenblätter in `test/pdf` sind selbst geschrieben
 - `PW=<playwright-core> CHROME=<Browser> node test/browser.js [Bildordner]` spielt die App mit simuliertem Keyboard durch
 - `PW=… CHROME=… node test/profiles.js [Bildordner]` prüft die Profile
@@ -60,9 +61,18 @@ Jeder Kreis ist ein Viertel, gelesen im Violinschlüssel. Gibt es Kreise mit und
 Beim ersten Auslesen lädt das Gerät rund 185 MB, danach geht es offline. Der Service Worker setzt COOP/COEP, damit mehrere Rechenkerne arbeiten dürfen. Eigene Notenfotos gehören nicht in dieses öffentliche Repository.
 homr verschiebt Zeiten und Taktart, wenn die Hände verschieden lange Noten haben; `retime` in `src/import.js` setzt sie neu.
 
+## Abgleich zwischen Geräten
+
+Einrichten: [nas/README.md](nas/README.md). `nas/dienst.js` ist ein kleiner Ablagedienst ohne Abhängigkeiten; `build.js` bettet ihn in `nas/docker-compose.yml` ein. Nur in der Webversion, die Datei in `dist/` gleicht nicht ab.
+
+- `src/sync.js` Verbindung, Verschlüsselung, Fenster. Aus dem Familien-Code (100 Bit Zufall) entstehen per HKDF der Ablageort und der AES-GCM-Schlüssel; das NAS sieht weder Code noch Inhalte. Adresse und Code stehen nur auf den Geräten, nie in diesem öffentlichen Repository.
+- `src/merge.js` führt Gerät, Ablage und letzten gemeinsamen Stand zusammen. Pro App gibt es ein Verzeichnis, geschrieben nur mit `If-Match`, dazu ein Paket pro Foto. Ändern zwei Geräte dasselbe Stück, bleiben beide Fassungen. Ist die Ablage leer oder älter als der letzte Stand, wird auf den Geräten nichts gelöscht.
+- Abgeglichen werden Profile, Stücke, Fotos, Fortschritt und Übezeit; Einstellungen wie Klang und MIDI-Eingang bleiben beim Gerät.
+- Die App liegt auf https, das NAS antwortet per http. Chrome erlaubt das ab Version 142 für private IP-Adressen nach einer Abfrage ([Local Network Access](https://developer.chrome.com/blog/local-network-access)). Die Abfrage löst nur ein Tippen aus, der Abgleich von selbst wartet, bis sie erteilt ist.
+
 ## Speicher und Lizenzen
 
 Die App hiess früher „Klavierstunde“. Dateiname und Speicherschlüssel heissen weiter so, damit der Fortschritt erhalten bleibt.
 Fortschritt liegt im localStorage, beim ersten Profil unter `klavierstunde.v1`, bei weiteren unter `klavierstunde.v1.<id>`; die Liste der Profile steht in `klavierstunde.profile`. IDs der Stücke deshalb nicht ändern. Importierte Songs liegen im selben Eintrag unter `own`, mit `tracks` statt `chords`.
 Schrift: Instrument Sans (SIL OFL, `vendor/INSTRUMENT-SANS-LICENSE`), eingebettet. Farben, Zeichen und Umbruchstellen stehen in `src/style.css`; Blau gehört der rechten Hand, Orange der linken.
-Klang: Salamander Grand Piano, Alexander Holm, CC BY 3.0 (gekürzt, mono). Notensatz: VexFlow, MIT.
+Klang: Salamander Grand Piano, Alexander Holm, CC BY 3.0 (gekürzt, mono). Notensatz: VexFlow, MIT. QR-Code: qrcode-generator 2 von Kazuhiko Arase, MIT (`vendor/qrcode.js`).

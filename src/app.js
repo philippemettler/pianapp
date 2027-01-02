@@ -20,7 +20,7 @@
     set: { volume: .8, soundBy: {}, input: 'auto', octave: 0, fingers: true, lag: 0, metro: true, help: 'auto', melody: true } }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })());
   S.set.lag ??= 0;
   const touch = matchMedia('(pointer:coarse)').matches;
-  const save = () => { if (KL.profiles.list().every(p => p.id !== who.id)) return; /* Profil gelöscht */ try { localStorage.setItem(KEY, JSON.stringify(S)); return true; } catch { return false; /* privates Fenster: läuft ohne Speicher weiter */ } };
+  const save = () => { if (KL.profiles.list().every(p => p.id !== who.id)) return; /* Profil gelöscht */ try { localStorage.setItem(KEY, JSON.stringify(S)); KL.sync.touch(); return true; } catch { return false; /* privates Fenster: läuft ohne Speicher weiter */ } };
   const day = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const own = () => S.own.map(o => o.tracks ? KL.imported(o) : o.photos ? { id: o.id, cat: 'own', title: o.title, sub: '', def: o, sheet: true } : KL.custom(o));
   const readLevel = () => Math.min(4, 1 + Math.floor((S.prog.blatt?.passes ?? 0) / 3));
@@ -98,7 +98,7 @@
 
   const settings = () => {
     const d = $('#settings'), s = S.set;
-    d.innerHTML = `<h2>Einstellungen</h2><p class="soft" style="margin-top:6px">${hint()}</p>${KL.profiles.other && `<div class="row" style="margin-top:14px">${KL.profiles.other}</div>`}<div class="form">
+    d.innerHTML = `<h2>Einstellungen</h2><p class="soft" style="margin-top:6px">${hint()}</p>${KL.profiles.other && `<div class="row" style="margin-top:14px">${KL.profiles.other}${KL.sync.button()}</div>`}<div class="form">
       <label>MIDI-Eingang<select id="s-in"><option value="auto">Automatisch</option>${(MI.all || []).map(n => `<option ${n === s.input ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
       <label class="check"><input type="checkbox" id="s-snd" ${soundOn() ? 'checked' : ''}> App spielt den Klavierklang für ${MI.names.length ? esc(MI.names[0]) : 'Maus und Tasten'}</label>
       <label>Lautstärke des Klavierklangs<input type="range" id="s-vol" min="0" max="1" step=".05" value="${s.volume}"></label>
@@ -153,14 +153,14 @@
   const listOf = xs => `<div class="list">${xs.map(i => `<div class="item"><div><strong>${esc(i.title)}</strong>${i.sub ? ` <span>${esc(i.sub)}</span>` : ''}<br><span class="soft">Stufe ${Math.min(5, i.level)}${i.by ? ', ' + esc(i.by) : ''}</span></div>${dots(i.id)}<div class="row"><button data-open="${esc(i.id)}">Üben</button>${i.def ? `<button data-edit="${esc(i.id)}">Bearbeiten</button><button data-del="${esc(i.id)}">Löschen</button>` : ''}</div></div>`).join('')}</div>`;
   const bindList = () => $$('[data-open]').forEach(b => b.onclick = () => practice(getItem(b.dataset.open), {}));
   const library = () => {
-    main.innerHTML = `<div class="wrap"><h1>Alle Stücke</h1><p class="soft" style="margin:8px 0 26px">Blaue Felder zeigen geschaffte Stufen: rechts, links, beide, dann 60, 80 und 100 % Tempo.</p><h2>Lernweg: Songs von einfach bis anspruchsvoll</h2>${listOf(KL.PATH.map(getItem))}${S.own.length ? `<h2>Eigene Songs</h2>${listOf(own()).replace(/<button data-(edit|del)[^>]*>[^<]*<\/button>/g, '')}` : ''}${['song', 'acc', 'coord', 'warmup'].map(c => `<h2>${{ song: 'Weitere Songs', acc: 'Begleitmuster', coord: 'Beidhändig spielen', warmup: 'Warmups' }[c]}</h2>${listOf(items.filter(i => i.cat === c && !i.path).sort((a, b) => c === 'song' ? 0 : a.level - b.level))}`).join('')}<h2>Blattspiel</h2>${listOf([getItem('blatt')])}</div>`;
+    main.innerHTML = `<div class="wrap" data-list><h1>Alle Stücke</h1><p class="soft" style="margin:8px 0 26px">Blaue Felder zeigen geschaffte Stufen: rechts, links, beide, dann 60, 80 und 100 % Tempo.</p><h2>Lernweg: Songs von einfach bis anspruchsvoll</h2>${listOf(KL.PATH.map(getItem))}${S.own.length ? `<h2>Eigene Songs</h2>${listOf(own()).replace(/<button data-(edit|del)[^>]*>[^<]*<\/button>/g, '')}` : ''}${['song', 'acc', 'coord', 'warmup'].map(c => `<h2>${{ song: 'Weitere Songs', acc: 'Begleitmuster', coord: 'Beidhändig spielen', warmup: 'Warmups' }[c]}</h2>${listOf(items.filter(i => i.cat === c && !i.path).sort((a, b) => c === 'song' ? 0 : a.level - b.level))}`).join('')}<h2>Blattspiel</h2>${listOf([getItem('blatt')])}</div>`;
     bindList();
   };
 
   // ---------- Eigene Begleitung ----------
   const editor = (o = { title: '', chords: '', ts: 4, tempo: 80, pattern: 'block' }) => {
     if (U) return manage();
-    main.innerHTML = `<div class="wrap">${o.id ? '' : `<h1>Eigene Songs</h1><section id="drop"><h2>Noten importieren</h2><p class="soft">Es gehen Fotos, PDF, MusicXML (.musicxml, .xml, .mxl) und MIDI (.mid). Der Song bleibt auf diesem Gerät. Wenn du die Wahl hast, nimm MusicXML. Fotografiere gerade von oben, bei gutem Licht und eine Seite pro Bild.</p>${PICK}<p class="soft" id="i-wait" role="status"></p><p class="err" id="i-err" role="alert"></p></section>`}
+    main.innerHTML = `<div class="wrap">${o.id ? '' : `<h1>Eigene Songs</h1><section id="drop"><h2>Noten importieren</h2><p class="soft">Es gehen Fotos, PDF, MusicXML (.musicxml, .xml, .mxl) und MIDI (.mid). ${KL.sync.on() ? 'Der Song kommt auf alle Geräte, die mit dem NAS verbunden sind.' : 'Der Song bleibt auf diesem Gerät.'} Wenn du die Wahl hast, nimm MusicXML. Fotografiere gerade von oben, bei gutem Licht und eine Seite pro Bild.</p>${PICK}<p class="soft" id="i-wait" role="status"></p><p class="err" id="i-err" role="alert"></p></section>`}
       ${S.own.length && !o.id ? `<h2>Gespeichert</h2>${listOf(own())}` : ''}
       <h2>Begleitung aus Akkorden</h2><p class="soft" style="margin-top:8px;max-width:68ch">Tippe die Akkorde deines Songs ein. Die App schreibt daraus Noten für beide Hände, mit kurzen Wegen zwischen den Griffen, und führt dich durch alle Übungsstufen.</p>
       <div class="form"><label class="full">Akkorde<textarea id="o-ch" rows="3" placeholder="C | G | Am | F">${esc(o.chords)}</textarea><span class="soft">Trenne Takte mit | und schreibe zwei Akkorde in einen Takt als „C G“. Ohne | gilt ein Akkord pro Takt. H und B bedeuten beide den Ton H, der Ton B heisst Bb.</span></label>
@@ -402,7 +402,7 @@
   };
   const manage = (note = '') => {
     const xs = own();
-    main.innerHTML = `<div class="wrap"><h1>Stücke verwalten</h1><section id="drop"><h2>Stück hinzufügen</h2><p class="soft">Fotografiere die Noten gerade von oben, bei gutem Licht und eine Seite pro Bild. Es gehen auch Dateien: Bilder, PDF, MusicXML oder MIDI. Alles bleibt auf diesem Gerät.</p>${PICK}<p class="soft" id="i-wait" role="status">${esc(note)}</p><p class="err" id="i-err" role="alert"></p></section>
+    main.innerHTML = `<div class="wrap"><h1>Stücke verwalten</h1><section id="drop"><h2>Stück hinzufügen</h2><p class="soft">Fotografiere die Noten gerade von oben, bei gutem Licht und eine Seite pro Bild. Es gehen auch Dateien: Bilder, PDF, MusicXML oder MIDI. ${KL.sync.on() ? 'Die Stücke kommen auf alle Geräte, die mit dem NAS verbunden sind.' : 'Alles bleibt auf diesem Gerät.'}</p>${PICK}<p class="soft" id="i-wait" role="status">${esc(note)}</p><p class="err" id="i-err" role="alert"></p></section>
       <h2>Aktuelle Stücke</h2>${xs.length ? `<p class="soft" style="margin:6px 0 14px">Lösche ein Stück, sobald es in der Klavierstunde nicht mehr dran ist.</p>${rows(xs, i => `<div class="row"><button data-edit="${esc(i.id)}">Bearbeiten</button><button data-del="${esc(i.id)}">Löschen</button></div>`)}${xs.length > 1 ? '<p style="margin-top:18px"><button id="u-all">Alle Stücke löschen</button></p>' : ''}` : '<p class="soft" style="margin-top:8px">Noch keine.</p>'}</div>`;
     main.scrollTop = 0; intake();
     const remove = async ids => { S.own = S.own.filter(x => !ids.includes(x.id)); for (const id of ids) { delete S.prog[id]; await KL.shots.del(shotKey(id)); } save(); manage(); };
@@ -762,5 +762,8 @@
   addEventListener('hashchange', route);
   $('#nav').addEventListener('click', e => { if (e.target.hash === location.hash) route(); });
   addEventListener('beforeunload', save);
+  // Abgleich nur, wenn eine Übersicht offen ist: nicht beim Üben, Einlesen oder Bearbeiten und nicht mit halb getippten Akkorden
+  const overview = () => $('.today,.stats,#drop,[data-list]', main) && !/…$/.test($('#i-wait')?.textContent || '') && !$('#o-ch')?.value && !$('#o-t')?.value;
+  KL.sync.attach({ id: who.id, S, busy: () => !!P || !!preview || !overview(), refresh: route });
   MI.onstate(); route(); MI.auto();
 })();
