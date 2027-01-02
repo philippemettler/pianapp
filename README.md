@@ -25,6 +25,7 @@ Eine eingebettete Seite geht nicht, weil dort kein Web MIDI freigegeben ist. And
 - `PW=… CHROME=… node test/roland.js [Bildordner]` prüft das Klavier-Metronom mit simuliertem FP-30X
 - `PW=… CHROME=… node test/unterricht.js [Bildordner]` prüft die Unterricht-Version, auch neben der installierten Hauptversion und offline
 - `PW=… CHROME=… node test/editor.js` prüft Pausen löschen und dass die Seite beim Bearbeiten stehen bleibt
+- `PW=… CHROME=… node test/gefuehrt.js` geht ein Blatt Takt für Takt durch, mit nachgestelltem Notenleser
 - `PW=… CHROME=… node test/foto-haupt.js [Bildordner]` prüft Fotos und gescannte PDFs in der Hauptversion
 - `PW=… CHROME=… node test/foto.js [Bildordner]` liest ein nachgestelltes Foto mit dem echten Notenleser, dauert rund eine Minute
 - `PW=… CHROME=… node test/mobile.js [Bildordner]` prüft die Webversion auf Handy- und Tabletgrösse und offline
@@ -48,6 +49,8 @@ Neue Fotos stellen sich von selbst auf: `turn` in `src/circles.js` erkennt an de
 Vor dem Lesen normaler Noten blendet `plain` in `src/shots.js` farbige Handnotizen aus (abschaltbar, das gespeicherte Foto bleibt unverändert). Bleistift und schwarzer Stift lassen sich so nicht trennen; sind die gedruckten Noten selbst farbig, gehört der Haken weg.
 
 `src/circles.js` liest Anfängerblätter, auf denen die Töne nur Kreise auf fünf Linien sind, direkt aus den Bildpunkten und ohne Notenleser. „Noten auslesen“ schaut zuerst nach Kreisen und startet den Notenleser nur, wenn es keine sind.
+
+„Takt für Takt durchgehen“: `systems` in `src/circles.js` sucht Zeilen und Taktstriche, man rückt sie auf dem Foto zurecht (`planner` in `src/app.js`), bestätigt Taktart, Tonart, Schlüssel und Auftakt (`facts`) und geht dann im Editor Ton für Ton durch (`importer` mit `guide`). Die Takte auf dem Foto geben vor, wie viele Takte das Stück hat; `remap` in `src/edit.js` ordnet die gelesenen zu. Wiederholungen werden dabei nicht ausgespielt.
 Jeder Kreis ist ein Viertel, gelesen im Violinschlüssel. Gibt es Kreise mit und ohne Kreuz, hält ein Kreis ohne Kreuz den Ton davor. Sind einzelne Kreise farbig, ist die schwarze Taste gemeint. Alle drei Annahmen und jeder Ton lassen sich in der App ändern.
 `test/kreise.js` zeichnet nachgestellte Fotos, `test/kreise.test.js` prüft sie.
 
